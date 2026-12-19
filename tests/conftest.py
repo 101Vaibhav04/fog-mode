@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+
 import pytest
+
+os.environ["FOGMODE_WEATHER"] = "off"  # never call the real weather API from tests
 
 from fogmode.models import Leg, Observation, Station
 from fogmode.timeutil import IST, add_minutes, combine

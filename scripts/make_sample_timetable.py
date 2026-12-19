@@ -15,12 +15,13 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parents[1] / "src" / "fogmode" / "data" / "timetable.json"
 
 STATIONS = [
-    # code, name, transfer min / typical / max (minutes to change platforms), platforms
-    ("NDLS", "New Delhi", 8, 15, 30, 16),
-    ("LKO", "Lucknow Charbagh", 8, 15, 25, 9),
-    ("GKP", "Gorakhpur Jn", 6, 12, 20, 10),
-    ("CNB", "Kanpur Central", 6, 12, 22, 10),
-    ("PRYJ", "Prayagraj Jn", 6, 12, 20, 10),
+    # code, name, transfer min / typical / max (minutes to change platforms), platforms, approx. lat / lng
+    # (the station names and coordinates are real, for the fog forecast; trains and timings are invented)
+    ("NDLS", "New Delhi", 8, 15, 30, 16, 28.643, 77.219),
+    ("LKO", "Lucknow Charbagh", 8, 15, 25, 9, 26.832, 80.92),
+    ("GKP", "Gorakhpur Jn", 6, 12, 20, 10, 26.759, 83.383),
+    ("CNB", "Kanpur Central", 6, 12, 22, 10, 26.454, 80.351),
+    ("PRYJ", "Prayagraj Jn", 6, 12, 20, 10, 25.444, 81.825),
 ]
 
 # (train_no, name, dep HH:MM, duration minutes, platform at the relevant interchange or None)
@@ -106,8 +107,10 @@ def build() -> dict:
                 "transfer_typical": b,
                 "transfer_max": x,
                 "platforms": p,
+                "lat": lat,
+                "lng": lng,
             }
-            for c, n, a, b, x, p in STATIONS
+            for c, n, a, b, x, p, lat, lng in STATIONS
         ],
         "trains": trains,
     }

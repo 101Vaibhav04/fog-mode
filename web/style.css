@@ -125,6 +125,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .st-LIKELY_MISSED, .st-MISSED { color: var(--critical-ink); --c: var(--critical); }
 .chip { display: inline-block; font-size: .75rem; padding: .1rem .45rem; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }
 .chip.warn { color: var(--warning-ink); border-color: currentColor; }
+.chip.fog { color: var(--text-secondary); }
 
 .controls h2 { display: flex; justify-content: space-between; align-items: baseline; }
 .clock { font-variant-numeric: tabular-nums; font-size: 1.6rem; font-weight: 700; }

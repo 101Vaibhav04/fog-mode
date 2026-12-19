@@ -7,7 +7,9 @@
       "transfer_min": 8,
       "transfer_typical": 15,
       "transfer_max": 30,
-      "platforms": 16
+      "platforms": 16,
+      "lat": 28.643,
+      "lng": 77.219
     },
     {
       "code": "LKO",
@@ -15,7 +17,9 @@
       "transfer_min": 8,
       "transfer_typical": 15,
       "transfer_max": 25,
-      "platforms": 9
+      "platforms": 9,
+      "lat": 26.832,
+      "lng": 80.92
     },
     {
       "code": "GKP",
@@ -23,7 +27,9 @@
       "transfer_min": 6,
       "transfer_typical": 12,
       "transfer_max": 20,
-      "platforms": 10
+      "platforms": 10,
+      "lat": 26.759,
+      "lng": 83.383
     },
     {
       "code": "CNB",
@@ -31,7 +37,9 @@
       "transfer_min": 6,
       "transfer_typical": 12,
       "transfer_max": 22,
-      "platforms": 10
+      "platforms": 10,
+      "lat": 26.454,
+      "lng": 80.351
     },
     {
       "code": "PRYJ",
@@ -39,7 +47,9 @@
       "transfer_min": 6,
       "transfer_typical": 12,
       "transfer_max": 20,
-      "platforms": 10
+      "platforms": 10,
+      "lat": 25.444,
+      "lng": 81.825
     }
   ],
   "trains": [

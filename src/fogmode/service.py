@@ -10,10 +10,11 @@ from typing import Any
 from . import engine
 from .config import Services
 from .events import CONNECTION_RISK_CHANGED, TRAIN_STATUS_UPDATED, TRIP_CHECK_DUE
-from .models import MOBILITY_PROFILES, Alert, AlertKind, Observation, State, Trip
+from .models import MOBILITY_PROFILES, Alert, AlertKind, FogForecast, Observation, State, Trip
 from .scenarios import SCENARIOS
 from .timetable import TimetableError
 from .timeutil import add_minutes, fmt_dt, minutes_between, now_ist, parse_day, parse_dt
+from .weather import DEMO_VISIBILITY, simulated_forecast
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^\+?[0-9 ]{8,15}$")
@@ -254,6 +255,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
     leg1, leg2 = trip.leg1, trip.leg2
     station = tt.station(leg1.to_code)
     candidates = tt.departures(leg2.from_code, leg2.to_code, leg1.sched_arr, params.alt_horizon_h)
+    fog = trip_fog(svc, trip)
     ev = engine.evaluate(
         leg1=leg1,
         leg2=leg2,
@@ -267,6 +269,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         candidates=candidates,
         now=now,
         params=params,
+        fog=fog,
     )
     repo.add_snapshot(trip_id, ev.snapshot())
 
@@ -306,6 +309,14 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
     if ev.state in State.TERMINAL:
         svc.scheduler.cancel_trip_checks(trip_id)
     return ev
+
+
+def trip_fog(svc: Services, trip: Trip) -> FogForecast | None:
+    """Fog forecast at the interchange around leg 1's arrival: simulated for demo trips, Open-Meteo for live."""
+    if trip.mode == "demo":
+        vis = DEMO_VISIBILITY.get(trip.scenario or "")
+        return simulated_forecast(vis, fmt_dt(trip.leg1.sched_arr)[:16]) if vis is not None else None
+    return svc.weather.forecast(svc.timetable.station(trip.interchange), trip.leg1.sched_arr)
 
 
 def format_alert(trip: Trip, ev: engine.Evaluation) -> tuple[str, str]:

@@ -20,9 +20,10 @@ from typing import Any
 
 from . import engine
 from .engine import DEFAULT_PARAMS, Params
-from .models import AlertKind, Leg, Observation, State, Station
+from .models import AlertKind, FogForecast, Leg, Observation, State, Station
 from .scenarios import SCENARIOS
 from .timeutil import add_minutes, combine, fmt_dt, minutes_between
+from .weather import DEMO_VISIBILITY, simulated_forecast
 
 RISK_KINDS = (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED)
 USEFUL_LEAD_MIN = 10  # a warning that comes later than this before departure is too late to act on
@@ -44,6 +45,7 @@ class Night:
     check_times: list[datetime]
     mobility: str = "normal"
     meta: dict[str, Any] = field(default_factory=dict)
+    fog: FogForecast | None = None  # the forecast Fog Mode would have seen (not the truth)
 
     @property
     def missed(self) -> bool:
@@ -67,7 +69,8 @@ class Run:
 # ---- policies ---------------------------------------------------------------------------------------
 
 
-def run_fogmode(night: Night, params: Params = DEFAULT_PARAMS, **options: Any) -> Run:
+def run_fogmode(night: Night, params: Params = DEFAULT_PARAMS, use_forecast: bool = True, **options: Any) -> Run:
+    options.setdefault("fog", night.fog if use_forecast else None)
     state, last_alerts, active = State.ON_TRACK, {}, False
     run = Run("fogmode", [])
     for now in night.check_times:
@@ -225,7 +228,8 @@ def scenario_night(key: str, gap_min: float = 55) -> Night:
                                "station board", "LKO", arrived=True))
     window_start = add_minutes(leg1.sched_arr, -180)
     checks = sorted(set(_checks(leg1, leg2)) | {o.reported_at for o in reports if o.reported_at >= window_start})
-    return Night(key, leg1, leg2, LKO, reports, round(arrival_t), LKO.transfer_typical, checks)
+    fog = simulated_forecast(DEMO_VISIBILITY[key], fmt_dt(leg1.sched_arr)[:16]) if key in DEMO_VISIBILITY else None
+    return Night(key, leg1, leg2, LKO, reports, round(arrival_t), LKO.transfer_typical, checks, fog=fog)
 
 
 def random_night(rng: random.Random, i: int) -> Night:
@@ -278,7 +282,19 @@ def random_night(rng: random.Random, i: int) -> Night:
         transfer = rng.triangular(lo, hi, typ)
     checks = sorted(set(_checks(leg1, leg2, start_t=-240)) | {o.reported_at for o in reports})
     return Night(f"night-{i}", leg1, leg2, LKO, reports, actual_delay, transfer, checks,
-                 meta={"gap": gap, "foggy": foggy, "blackout": bool(blackout)})
+                 meta={"gap": gap, "foggy": foggy, "blackout": bool(blackout)},
+                 fog=_forecast(random.Random(f"fog-{i}-{rate}"), foggy, rate))
+
+
+def _forecast(rng: random.Random, foggy: bool, rate: float) -> FogForecast:
+    """An imperfect forecast: usually tracks how foggy the night really is, sometimes plain wrong."""
+    if rng.random() < 0.2:
+        visibility = rng.uniform(50, 5000)  # the forecast missed
+    elif foggy:
+        visibility = max(50.0, 1100 * (1 - rate / 0.2) + rng.gauss(0, 200))  # thicker fog, slower train
+    else:
+        visibility = rng.uniform(700, 5000)
+    return simulated_forecast(round(visibility))
 
 
 # ---- reports ----------------------------------------------------------------------------------------
@@ -294,7 +310,9 @@ def scoreboard(nights: int = 400, seed: int = 7, params: Params = DEFAULT_PARAMS
     rng = random.Random(seed)
     sample = [random_night(rng, i) for i in range(nights)]
     fm_runs = [(n, run_fogmode(n, params)) for n in sample]
+    nf_runs = [(n, run_fogmode(n, params, use_forecast=False)) for n in sample]
     nv_rows = [score(n, run_naive(n)) for n in sample]
+    with_cal, without_cal = calibration(fm_runs), calibration(nf_runs)
     return {
         "scenarios": scen,
         "random": {
@@ -303,7 +321,12 @@ def scoreboard(nights: int = 400, seed: int = 7, params: Params = DEFAULT_PARAMS
             "fogmode": aggregate([score(n, r) for n, r in fm_runs]),
             "naive": aggregate(nv_rows),
         },
-        "calibration": calibration(fm_runs),
+        "calibration": with_cal,
+        "forecast_effect": {
+            "with": {"brier": with_cal["brier"], **aggregate([score(n, r) for n, r in fm_runs])},
+            "without": {"brier": without_cal["brier"], **aggregate([score(n, r) for n, r in nf_runs])},
+            "note": "Same nights, with and without the (simulated, sometimes wrong) fog forecast.",
+        },
         "definitions": {
             "warned_in_time_pct": (
                 f"missed connections that got a risk alert at least {USEFUL_LEAD_MIN} min before departure"
@@ -340,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{sb['random']['nights']} random fog nights (seed {sb['random']['seed']}):")
     for pol in ("naive", "fogmode"):
         print(f"  {pol:>8}: {sb['random'][pol]}")
+    fe = sb["forecast_effect"]
+    print(f"\nFog forecast: Brier {fe['without']['brier']} -> {fe['with']['brier']}, false alarms "
+          f"{fe['without']['false_alarm_pct']}% -> {fe['with']['false_alarm_pct']}%")
     c = sb["calibration"]
     print(f"\nCalibration over {c['predictions']} predictions: Brier {c['brier']} "
           f"(always-guess-the-average {c['brier_baseline']}, skill {c['skill_pct']}%), "

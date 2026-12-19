@@ -12,6 +12,7 @@ async function load() {
   renderScenarios(sb.scenarios);
   renderTiles(sb.random, sb.definitions);
   renderCalibration(sb.calibration);
+  renderForecast(sb.forecast_effect);
   try {
     const cost = await fetch(`${API}/cost`);
     if (cost.ok) renderCost(await cost.json());
@@ -64,6 +65,20 @@ function renderTiles(rand, defs) {
     </div>`;
   }).join("");
   $("definitions").textContent = "Hover a tile for its definition.";
+}
+
+function renderForecast(fe) {
+  if (!fe) return;
+  const rows = [
+    ["Brier score (lower is better)", "brier", ""],
+    ["False alarms", "false_alarm_pct", "%"],
+    ["Missed connections warned in time", "warned_in_time_pct", "%"],
+    ["Messages per trip", "messages_per_trip", ""],
+  ];
+  $("forecast-table").innerHTML = `<thead><tr><th></th><th>Without forecast</th><th>With fog forecast</th></tr></thead><tbody>${
+    rows.map(([label, k, u]) => `<tr><td>${esc(label)}</td><td>${fmt(fe.without[k], u)}</td><td><strong>${fmt(fe.with[k], u)}</strong></td></tr>`).join("")
+  }</tbody>`;
+  $("forecast-card").hidden = false;
 }
 
 function renderCalibration(cal) {

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..models import AlertKind, Leg, Observation, State, Station
+from ..models import AlertKind, FogForecast, Leg, Observation, State, Station
 from ..timeutil import fmt_dt, hhmm, minutes_between
 from .core import (
     DEFAULT_PARAMS,
@@ -52,6 +52,7 @@ class Evaluation:
     explanation: list[str] = field(default_factory=list)
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     decision: str = ""
+    fog: FogForecast | None = None
 
     def snapshot(self) -> dict[str, Any]:
         a = self.arrival
@@ -79,6 +80,7 @@ class Evaluation:
             "deadline_close": self.deadline_close,
             "alert_kind": self.alert_kind,
             "decision": self.decision,
+            "fog": self.fog.to_dict() if self.fog else None,
             "headline": self.headline,
             "explanation": list(self.explanation),
             "alternatives": list(self.alternatives),
@@ -137,8 +139,9 @@ def evaluate(
     candidates: list[Leg],
     now: datetime,
     params: Params = DEFAULT_PARAMS,
+    fog: FogForecast | None = None,
 ) -> Evaluation:
-    arr = estimate_arrival(leg1.sched_dep, leg1.sched_arr, obs1, now, params)
+    arr = estimate_arrival(leg1.sched_dep, leg1.sched_arr, obs1, now, params, fog.severity if fog else None)
     tr = estimate_transfer(station, leg1.arr_platform, leg2.dep_platform, mobility, params)
     shift = leg2_shift(obs2, now, params)
 
@@ -183,6 +186,7 @@ def evaluate(
         alert_kind=alert,
         headline=HEADLINES[state],
         alternatives=alts,
+        fog=fog,
     )
     ev.explanation = explain(ev, leg1, leg2, station, mobility, params)
     ev.decision = decision_reason(ev, suppressed or None, params)
@@ -260,6 +264,17 @@ def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: st
                 f"The delay is growing (about {a.drift * 60:.0f} min per hour), "
                 f"so we project {a.trend_min:.0f} min more."
             )
+        fog = ev.fog
+        if fog is not None:
+            vis = f"visibility about {fog.visibility_m:.0f} m" if fog.visibility_m is not None else "no visibility data"
+            where = f"near {station.name} around {fog.for_time[11:16]}" if fog.for_time else f"near {station.name}"
+            if fog.severity >= 0.5:
+                effect = "so we expect the delay to keep growing faster than usual"
+            elif fog.severity > 0:
+                effect = "so we expect delays to build about as usual"
+            else:
+                effect = "so we expect delays to build less than on a usual winter night"
+            lines.append(f"Fog forecast {where}: {fog.label} ({vis}, {fog.source}), {effect}.")
         if a.growth_min >= 1:
             lines.append(
                 f"On winter nights delays usually keep building, so we allow about {a.growth_min:.0f} min more "

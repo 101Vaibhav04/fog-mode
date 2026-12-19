@@ -10,6 +10,7 @@ from .engine import DEFAULT_PARAMS, Params
 from .ports import EventBus, Notifier, Scheduler, Table
 from .repository import Repository
 from .timetable import Timetable
+from .weather import NoWeather, OpenMeteo, WeatherProvider
 
 
 @dataclass
@@ -21,6 +22,7 @@ class Services:
     notifier: Notifier
     timetable: Timetable
     params: Params = DEFAULT_PARAMS
+    weather: WeatherProvider = NoWeather()
 
 
 _services: Services | None = None
@@ -47,6 +49,8 @@ def build_local(data_file: str | None = None, raise_errors: bool = False) -> Ser
         scheduler=LocalScheduler(bus),
         notifier=LocalInboxNotifier(repo),
         timetable=Timetable.load(os.environ.get("FOGMODE_TIMETABLE")),
+        # Live trips ask Open-Meteo; FOGMODE_WEATHER=off (tests, offline demos) skips it.
+        weather=NoWeather() if os.environ.get("FOGMODE_WEATHER", "open-meteo") == "off" else OpenMeteo(),
     )
 
 

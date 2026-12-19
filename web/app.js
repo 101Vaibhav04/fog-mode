@@ -226,6 +226,7 @@ function renderHero(v) {
         <span>Est. arrival <strong>${hhmm(s.est_arrival)}</strong> (±${Math.round(s.arrival_sigma_min)} min)</span>
         <span>Buffer <strong>${Math.round(s.slack_min)} min</strong></span>
         <span>${esc(stale)}</span>
+        ${s.fog ? `<span class="chip fog" title="${esc(s.fog.source)}${s.fog.visibility_m != null ? `: visibility about ${s.fog.visibility_m} m` : ""}">🌫 ${esc(s.fog.label)}${s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? (s.fog.visibility_m / 1000).toFixed(1) + " km" : s.fog.visibility_m + " m"}` : ""}</span>` : ""}
       </div>
     </div>`;
 }
@@ -346,6 +347,9 @@ function renderWhy(v) {
   const s = v.latest;
   $("why-asof").textContent = s ? `as of ${hhmm(s.at)}${v.trip.mode === "demo" ? " (simulated time)" : ""}` : "";
   $("why").innerHTML = s ? s.explanation.map((l) => `<li>${esc(l)}</li>`).join("") : "";
+  if (s && s.fog && s.fog.source.startsWith("Open-Meteo")) {
+    $("why").innerHTML += `<li class="muted small">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</li>`;
+  }
   const alts = (s && s.alternatives) || [];
   $("alternatives").innerHTML = alts.length ? `
     <div class="alts">

@@ -44,9 +44,40 @@ class Station:
     transfer_typical: float
     transfer_max: float
     platforms: int = 0
+    lat: float | None = None
+    lng: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
+
+
+@dataclass(frozen=True)
+class FogForecast:
+    """How foggy it is expected to be near the interchange around arrival time."""
+
+    severity: float  # 0 = clear, 1 = dense fog
+    visibility_m: float | None
+    source: str  # e.g. "Open-Meteo forecast" or "simulated (demo)"
+    for_time: str = ""  # the hour the forecast is for (ISO)
+
+    @property
+    def label(self) -> str:
+        if self.severity >= 0.9:
+            return "dense fog"
+        if self.severity >= 0.5:
+            return "fog"
+        if self.severity > 0:
+            return "mist"
+        return "clear"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "severity": self.severity,
+            "visibility_m": self.visibility_m,
+            "label": self.label,
+            "source": self.source,
+            "for_time": self.for_time,
+        }
 
 
 @dataclass
