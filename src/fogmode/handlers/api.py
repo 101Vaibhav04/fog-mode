@@ -19,6 +19,7 @@ Routes (all JSON):
   POST   /api/status               live running-status report (feed adapter / manual)
   GET    /api/scoreboard[?nights=]  Fog Mode vs a naive alerter, plus calibration
   GET    /api/railradar            real-train data: on/off and this month's request budget
+  GET    /api/cost                 estimated AWS cost of watching one journey
   (GET /api/trains and /api/connections take &source=railradar for real trains)
 """
 
@@ -117,6 +118,12 @@ def _railradar(svc, params, qs, body):
     return 200, status(svc.railradar)
 
 
+def _cost(svc, params, qs, body):
+    from ..cost import estimate
+
+    return 200, estimate()
+
+
 def _scoreboard(svc, params, qs, body):
     from ..evaluation import cached_scoreboard
 
@@ -147,6 +154,7 @@ ROUTES: list[Route] = [
     ("POST", re.compile(r"^/api/status$"), _status),
     ("GET", re.compile(r"^/api/scoreboard$"), _scoreboard),
     ("GET", re.compile(r"^/api/railradar$"), _railradar),
+    ("GET", re.compile(r"^/api/cost$"), _cost),
 ]
 
 
