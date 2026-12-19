@@ -5,26 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fog Mode: how it compares</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#101828">
-  <link rel="icon" href="icon-192.png">
+  <meta name="theme-color" content="#0f1b2d">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">≋</span>
-      <div>
-        <h1>How Fog Mode compares</h1>
-        <p class="tagline">The same patchy train reports, two ways of deciding when to alert: the obvious rule ("alert when the latest delay is bigger than your buffer") and Fog Mode.</p>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html#/"><img class="brand-mark" src="logo.svg" alt=""> Fog Mode</a>
+      <nav class="nav" aria-label="Main">
+        <a href="index.html#/">Journeys</a>
+        <a href="index.html#/about">How it works</a>
+        <a href="compare.html" class="active">Proof</a>
+      </nav>
+      <div class="appbar-end">
+        <a class="btn btn-primary btn-sm" href="index.html#/new"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Track a journey</a>
       </div>
     </div>
-    <nav class="topnav"><a href="index.html">← Back to the app</a></nav>
+    <div class="offline-banner" id="offline-banner" role="status" hidden></div>
   </header>
 
-  <main class="page">
+  <main class="view page">
+    <div class="page-intro">
+      <h1>How Fog Mode compares</h1>
+      <p>The same patchy train reports, two ways of deciding when to alert: the obvious rule ("alert when the latest delay is bigger than your buffer") and Fog Mode.</p>
+    </div>
     <section class="card">
-      <h2>Demo scenarios</h2>
+      <h2 style="margin-bottom:6px">Demo scenarios</h2>
       <p class="muted small">Overnight Delhi → Lucknow, connection 55 min after the scheduled arrival (40 min buffer). "Warning" is how long before the connection left the first risk alert arrived.</p>
       <div class="table-scroll"><table class="table" id="scenario-table"></table></div>
     </section>

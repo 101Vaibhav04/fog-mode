@@ -1,103 +1,223 @@
-/* Fog Mode web UI: plain JS, talks to /api (local dev server today, API Gateway later). */
+/* Fog Mode web app: plain JS, no build step. Talks to /api (local dev server today, API Gateway later).
+   Screens (hash routes): #/ journeys or landing · #/about · #/new[/demo|/live] · #/trip/<id> */
 "use strict";
 
 const API = (window.FOGMODE_API || "") + "/api";
 const $ = (id) => document.getElementById(id);
-const state = { catalog: null, tripId: null, view: null, playTimer: null, liveTimer: null,
-  lang: localStorage.getItem("fogmode-lang") === "hi" ? "hi" : "en" };
+const state = {
+  catalog: null, stations: {}, trips: [], view: null, tripId: null, railradar: null,
+  playTimer: null, liveTimer: null, tab: "chart", wiz: null, shareOpen: false,
+  lang: localStorage.getItem("fogmode-lang") === "hi" ? "hi" : "en",
+};
 
-// ---- language (English / Hindi). The server translates explanations and alerts; these are the labels. ----
+// ---- language ------------------------------------------------------------------------------------
+// The server translates explanations and alerts; these are the interface labels.
+
 const UI = {
   en: {
-    tagline: "Two trains home, first one running late? We'll tell you early if your connection is at risk, and what to take instead.",
-    nav_compare: "How it compares →", plan: "Plan a trip", route: "Route", date: "Date of first train", leg1: "First train",
-    leg2: "Connecting train", leg2_hint: "buffer = gap minus typical change time", mobility: "Travelling with",
-    mob_normal: "Light bag", mob_luggage: "Heavy luggage", mob_assisted: "Needs assistance", contact: "Alert me at",
-    optional: "optional", contact_ph: "email or phone", sleep_form: "Sleep mode: don't wake me until 90 min before my connection",
-    mode: "Mode", mode_demo: "Demo (simulated fog)", mode_live: "Live (real clock)", scenario: "Fog scenario",
-    submit: "Watch this connection", your_trips: "Your trips", why: "Why", chance_title: "Chance of missing the connection",
-    chance_hint: "Dashed lines: alert thresholds", timeline: "Decision timeline", updates: "Running-status updates",
-    alerts_sent: "Alerts sent", learned: "What Fog Mode has learned", delete: "Stop watching this trip",
-    waiting: "Waiting for the first check…", no_reports: "no reports yet", last_update: (n) => `last update ${n} min ago`,
-    outcome: "Outcome", chance_missing: "Chance of missing", missed: "Missed", made_it_short: "Made it",
-    held_tip: "Risk is high but the data is too patchy to alert yet", held_chip: "alert on hold: patchy data",
-    low_conf: "low confidence", est_arrival: "Est. arrival", buffer: "Buffer", min: "min", reach: (c) => `Reach ${c}`,
-    alert_held: (t) => `alert held until ${t}`, told_made_it: "You told us you made it", change_took: (n) => `change took ${n} min`,
-    made_it_btn: "I made my connection", change_ph: "change took (min)", sleep: "Sleep mode", wake: (t) => `wake ${t}`,
-    copy: "Copy link", turn_off: "Turn off", share: "Share with family",
-    share_tip: "A read-only page for family: the journey and the risk, never your contact details",
-    alts_title: (c) => `If you miss it: next trains to ${c}`, th_train: "Train", th_departs: "Departs", th_buffer: "Your buffer",
-    th_risk: "Risk", switch: "Switch to this train", access_title: (s) => `Help at ${s}`,
-    fog_dense_fog: "dense fog", fog_fog: "fog", fog_mist: "mist", fog_clear: "clear", lang_button: "हिन्दी",
-    real_trains: "Real trains (RailRadar, unofficial)", from_code: "From", via_code: "Change at", to_code: "To",
-    find_real: "Find real trains", rr_budget: (n, of) => `Station codes, e.g. NDLS, LKO, GKP. Crowdsourced running status, not official. ${n} of ${of} free requests left this month.`,
-    rr_off: "Real trains are off: add RAILRADAR_API_KEY to a local .env file and restart the server.",
+    nav_journeys: "Journeys", nav_how: "How it works", nav_compare: "Proof", new_journey: "Track a journey",
+    sample_pill: "Sample data", lang_button: "हिन्दी",
+    eyebrow: "For overnight trains in fog", hero_title: "Never miss your connection in the fog.",
+    hero_lead: "Two trains home and the first one is running late? Fog Mode watches its running status, works out the real chance you'll miss the change, and tells you early, with the next train you can take instead.",
+    cta_demo: "Try a foggy night", cta_live: "Track a real journey",
+    f1_t: "Alerts worth waking up for", f1_d: "Patchy updates don't set off false alarms. You hear from us when the risk is real, early enough to act.",
+    f2_t: "Knows how long the change takes", f2_d: "Platform changes, heavy bags and assisted travel all change the odds. Fog Mode allows for each, and learns from travellers.",
+    f3_t: "Plan B, ready", f3_d: "Every alert lists the next trains to your destination. Switch to one with a single tap.",
+    proof_title: "Tested on 400 simulated fog nights", proof_link: "See the full comparison",
+    p1: "of missed connections warned in time", p1_vs: "vs 95.0% for a simple delay rule",
+    p2: "false alarms", p2_vs: "vs 21.5% for the same rule", p3: "alert flip-flops per trip", p3_vs: "vs 0.46 for the same rule",
+    how_title: "How it works", h1_t: "Add both trains", h1_d: "Your first train, and the connection you need to make.",
+    h2_t: "We watch the first train", h2_d: "Fresh, stale and conflicting updates are weighed, along with the fog forecast at the change station.",
+    h3_t: "You hear only what matters", h3_d: "An alert with the reason and your backup trains, or nothing at all.",
+    also_title: "Built for real journeys", a1: "Sleep mode holds alerts until 90 min before your connection.", a2: "Alerts by SMS in 160 characters, in English or Hindi.",
+    a3: "A family link shows your journey, never your number.", a4: "Works offline with the last known status.",
+    journeys_title: "Your journeys", journeys_sub: "We'll tell you early if a connection is at risk.",
+    empty_title: "No journeys yet", empty_d: "Add the two trains of your journey and Fog Mode will watch the connection for you.",
+    demo: "Demo", live: "Live", chance: "chance of missing", change_at: (s) => `Change at ${s}`,
+    step1: "Route", step2: "Trains", step3: "Alerts",
+    w1_title: "Where are you going?", w1_sub: "Pick a route and the date of your first train.",
+    kind_demo: "Try a foggy night", kind_demo_sub: "Simulated fog on sample trains. You control the clock; nothing is sent.",
+    kind_live: "Track a real journey", kind_live_sub: "Runs on the real clock and checks every minute.",
+    route: "Route", date: "Date of first train",
+    real_t: "Use real trains", real_d: "Schedules and running status from RailRadar (crowdsourced, unofficial).",
+    from_code: "From", via_code: "Change at", to_code: "To", codes_hint: "Station codes, e.g. NDLS, LKO, GKP.",
+    rr_budget: (n, of) => `${n} of ${of} free requests left this month.`,
+    rr_off: "Real trains are switched off on this server. Sample timetables are used instead.",
+    next: "Continue", back: "Back",
+    w2_title: "Pick your trains", w2_sub: "The gap at the change tells you how much room you have.",
+    first_from: (s) => `First train from ${s}`,
+    pick_first: "Pick your first train to see its connections.", no_conns: "No connections within 12 hours of this train.",
+    no_trains: "No trains found for this route and date.", gap: (n) => `${n} min gap`,
+    comfortable: "Comfortable", tight: "Tight", risky: "Risky", spare: (n) => `${n} min spare`,
+    w3_title: "How should we alert you?", w3_sub: "You can change these later.",
+    contact: "Send alerts to", contact_ph: "Email or phone number", contact_hint: "Optional. Leave empty to see alerts in the app only.",
+    travelling: "Travelling with", mob_normal: "Light bag", mob_normal_sub: "A quick platform change",
+    mob_luggage: "Heavy luggage", mob_luggage_sub: "Allows more time to change", mob_assisted: "Needs assistance",
+    mob_assisted_sub: "Earlier alerts, more time, help at the station",
+    sleep_t: "Sleep mode", sleep_d: "No messages until 90 min before your connection, unless it's urgent.",
+    scenario: "Tonight's fog", summary: "Summary", start: "Start watching",
+    s_route: "Route", s_trains: "Trains", s_alerts: "Alerts", app_only: "In the app only",
+    all_journeys: "All journeys",
+    sub_ON_TRACK: "Your connection looks safe. We'll stay quiet unless that changes.",
+    sub_WATCH: "The first train is running late. We're keeping a close eye on it.",
+    sub_AT_RISK: "You may miss the change. Your backup trains are listed below.",
+    sub_LIKELY_MISSED: "You'll probably miss it. Think about a backup train now.",
+    sub_MISSED: "The connection has gone. Here are the next trains to your destination.",
+    sub_CONNECTED: "You made your connection. Have a good journey.",
+    waiting: "Getting the first update…", chance_missing: "Chance of missing", arrives: (s) => `Arrives ${s}`,
+    spare_time: "Spare time to change", reach: (c) => `Reach ${c}`, min: "min", outcome: "Outcome",
+    missed: "Missed", made_it_short: "Made it", no_reports: "no reports yet", last_update: (n) => `updated ${n} min ago`,
+    held_chip: "Alert on hold: patchy data", held_tip: "The risk is high but the data is too patchy to alert yet",
+    low_conf: "Low confidence", alert_held: (t) => `Alert held until ${t}`, told_made_it: "You made it",
+    change_took: (n) => `change took ${n} min`, made_it_btn: "I made my connection", change_ph: "Change took (min)",
+    backups_title: (c) => `Backup trains to ${c}`, backups_sub: "If you miss the connection", switch: "Switch",
+    later: (n) => `${n} min later`, why_title: "Why we think so", as_of: (t) => `as of ${t}`, sim_time: "simulated time",
+    access_title: (s) => `Help at ${s}`, details: "Details", tab_chart: "Risk over time", tab_decisions: "Decisions",
+    tab_updates: "Train updates", tab_learned: "What we've learned",
+    messages: "Messages", messages_none: "Nothing sent yet. We stay quiet unless your connection is really at risk.",
+    sent_to: (c) => `Sent to ${c}`, in_app: "Shown in the app only (no contact given)", full_msg: "Full message",
+    settings: "Settings", sleep: "Sleep mode", wake: (t) => `We'll wake you at ${t}`,
+    share: "Family link", share_d: "A read-only page with the journey and the risk. Never your contact details.",
+    copy: "Copy", copied: "Link copied", stop: "Stop watching", stop_confirm: "Stop watching this journey and delete its history?",
+    demo_title: "Demo controls", demo_badge: "Simulated night", step10: "+10 min", play: "Play", pause: "Pause",
+    to_end: "To end", restart: "Restart", speed: "Speed", slow: "Slow", normal: "Normal", fast: "Fast",
+    rel_now: "first train due now", rel_before: (n) => `${n} min before the first train is due`,
+    rel_after: (n) => `${n} min after the first train was due`,
+    live_title: "Report a delay", live_d: "Seen the delay on a station board or app? Add it and we'll recheck.",
+    r_delay: "Delay (min)", r_source: "Source", r_arrived: (c) => `Arrived at ${c}`, r_submit: "Add report",
+    real_note: "Running status from RailRadar (crowdsourced, unofficial).",
+    t_created: "Watching your connection", t_switched: "Switched to the backup train", t_made_it: "Thanks! That helps the next traveller.",
+    t_report: "Report added", t_stopped: "Stopped watching",
+    fog_dense_fog: "Dense fog", fog_fog: "Fog", fog_mist: "Mist", fog_clear: "Clear",
+    offline: (t) => `You're offline. Showing the last update saved on this device${t ? ` (${t})` : ""}.`,
   },
   hi: {
-    tagline: "घर के लिए दो ट्रेनें, और पहली देरी से? कनेक्शन ख़तरे में हो तो हम पहले ही बता देंगे, और कौन-सी ट्रेन लें।",
-    nav_compare: "तुलना देखें →", plan: "यात्रा जोड़ें", route: "रूट", date: "पहली ट्रेन की तारीख़", leg1: "पहली ट्रेन",
-    leg2: "अगली ट्रेन", leg2_hint: "बचा समय = अंतर घटा ट्रेन बदलने का आम समय", mobility: "साथ में",
-    mob_normal: "हल्का सामान", mob_luggage: "भारी सामान", mob_assisted: "सहायता चाहिए", contact: "अलर्ट यहाँ भेजें",
-    optional: "वैकल्पिक", contact_ph: "ईमेल या फ़ोन", sleep_form: "स्लीप मोड: मेरी अगली ट्रेन से 90 मिनट पहले तक न जगाएँ",
-    mode: "मोड", mode_demo: "डेमो (सिम्युलेटेड कोहरा)", mode_live: "लाइव (असली समय)", scenario: "कोहरे की स्थिति",
-    submit: "इस कनेक्शन पर नज़र रखें", your_trips: "आपकी यात्राएँ", why: "क्यों", chance_title: "कनेक्शन छूटने की संभावना",
-    chance_hint: "डैश लाइनें: अलर्ट की सीमाएँ", timeline: "फ़ैसलों की समयरेखा", updates: "रनिंग स्टेटस अपडेट",
-    alerts_sent: "भेजे गए अलर्ट", learned: "Fog Mode ने क्या सीखा", delete: "इस यात्रा पर नज़र रखना बंद करें",
-    waiting: "पहली जाँच का इंतज़ार…", no_reports: "अभी कोई रिपोर्ट नहीं", last_update: (n) => `आख़िरी अपडेट ${n} मिनट पहले`,
-    outcome: "नतीजा", chance_missing: "छूटने की संभावना", missed: "छूट गई", made_it_short: "मिल गई",
-    held_tip: "जोखिम ज़्यादा है, पर डेटा अधूरा है, इसलिए अलर्ट रुका है", held_chip: "अलर्ट रुका: डेटा अधूरा",
-    low_conf: "कम भरोसा", est_arrival: "अनुमानित आगमन", buffer: "बचा समय", min: "मिनट", reach: (c) => `${c} पहुँचें`,
-    alert_held: (t) => `अलर्ट ${t} तक रुका`, told_made_it: "आपने बताया कि ट्रेन मिल गई", change_took: (n) => `बदलने में ${n} मिनट`,
-    made_it_btn: "मुझे ट्रेन मिल गई", change_ph: "बदलने में (मिनट)", sleep: "स्लीप मोड", wake: (t) => `${t} पर जगाएँगे`,
-    copy: "लिंक कॉपी करें", turn_off: "बंद करें", share: "परिवार से शेयर करें",
-    share_tip: "परिवार के लिए सिर्फ़ देखने वाला पेज: यात्रा और जोखिम, आपकी संपर्क जानकारी कभी नहीं",
-    alts_title: (c) => `छूट जाए तो: ${c} के लिए अगली ट्रेनें`, th_train: "ट्रेन", th_departs: "छूटती है", th_buffer: "बचा समय",
-    th_risk: "जोखिम", switch: "इस ट्रेन पर जाएँ", access_title: (s) => `${s} पर सहायता`,
-    fog_dense_fog: "घना कोहरा", fog_fog: "कोहरा", fog_mist: "धुंध", fog_clear: "साफ़ मौसम", lang_button: "English",
-    real_trains: "असली ट्रेनें (RailRadar, अनौपचारिक)", from_code: "कहाँ से", via_code: "कहाँ बदलेंगे", to_code: "कहाँ तक",
-    find_real: "असली ट्रेनें खोजें", rr_budget: (n, of) => `स्टेशन कोड, जैसे NDLS, LKO, GKP। यात्रियों से मिली रनिंग स्टेटस, आधिकारिक नहीं। इस महीने ${of} में से ${n} मुफ़्त अनुरोध बाक़ी।`,
-    rr_off: "असली ट्रेनें बंद हैं: लोकल .env फ़ाइल में RAILRADAR_API_KEY डालें और सर्वर फिर से चालू करें।",
+    nav_journeys: "यात्राएँ", nav_how: "कैसे काम करता है", nav_compare: "प्रमाण", new_journey: "यात्रा जोड़ें",
+    sample_pill: "नमूना डेटा", lang_button: "English",
+    eyebrow: "कोहरे में रात की ट्रेनों के लिए", hero_title: "कोहरे में अगली ट्रेन अब नहीं छूटेगी।",
+    hero_lead: "घर के लिए दो ट्रेनें, और पहली देरी से चल रही है? Fog Mode उसकी रनिंग स्टेटस देखता है, ट्रेन बदलने से चूकने की असली संभावना निकालता है, और समय रहते बताता है, साथ में अगली ट्रेन भी।",
+    cta_demo: "कोहरे वाली रात आज़माएँ", cta_live: "असली यात्रा पर नज़र रखें",
+    f1_t: "सिर्फ़ ज़रूरी अलर्ट", f1_d: "अधूरे अपडेट पर झूठे अलर्ट नहीं। ख़तरा असली हो तभी, और समय रहते, हम बताते हैं।",
+    f2_t: "ट्रेन बदलने का असली समय", f2_d: "प्लेटफ़ॉर्म बदलना, भारी सामान, सहायता की ज़रूरत: Fog Mode सबका हिसाब रखता है, और यात्रियों से सीखता है।",
+    f3_t: "दूसरा विकल्प तैयार", f3_d: "हर अलर्ट में आपकी मंज़िल की अगली ट्रेनें होती हैं। एक टैप में बदलें।",
+    proof_title: "कोहरे की 400 सिम्युलेटेड रातों पर परखा गया", proof_link: "पूरी तुलना देखें",
+    p1: "छूटे कनेक्शन की चेतावनी समय पर", p1_vs: "साधारण देरी नियम से 95.0%", p2: "झूठे अलर्ट", p2_vs: "उसी नियम से 21.5%",
+    p3: "हर यात्रा में अलर्ट का पलटना", p3_vs: "उसी नियम से 0.46",
+    how_title: "कैसे काम करता है", h1_t: "दोनों ट्रेनें जोड़ें", h1_d: "आपकी पहली ट्रेन, और वह ट्रेन जो पकड़नी है।",
+    h2_t: "हम पहली ट्रेन पर नज़र रखते हैं", h2_d: "नए, पुराने और आपस में न मिलने वाले अपडेट तौले जाते हैं, साथ में बदलने वाले स्टेशन पर कोहरे का पूर्वानुमान।",
+    h3_t: "सिर्फ़ काम की बात", h3_d: "वजह और दूसरी ट्रेनों के साथ एक अलर्ट, या कुछ भी नहीं।",
+    also_title: "असली यात्राओं के लिए", a1: "स्लीप मोड: कनेक्शन से 90 मिनट पहले तक अलर्ट रुके रहते हैं।", a2: "160 अक्षरों में SMS अलर्ट, हिन्दी या अंग्रेज़ी में।",
+    a3: "परिवार के लिए लिंक: आपकी यात्रा दिखती है, नंबर कभी नहीं।", a4: "बिना नेटवर्क के भी आख़िरी स्टेटस दिखता है।",
+    journeys_title: "आपकी यात्राएँ", journeys_sub: "कनेक्शन ख़तरे में हो तो हम पहले ही बता देंगे।",
+    empty_title: "अभी कोई यात्रा नहीं", empty_d: "अपनी यात्रा की दोनों ट्रेनें जोड़ें, Fog Mode कनेक्शन पर नज़र रखेगा।",
+    demo: "डेमो", live: "लाइव", chance: "छूटने की संभावना", change_at: (s) => `${s} पर बदलें`,
+    step1: "रूट", step2: "ट्रेनें", step3: "अलर्ट",
+    w1_title: "आप कहाँ जा रहे हैं?", w1_sub: "रूट और पहली ट्रेन की तारीख़ चुनें।",
+    kind_demo: "कोहरे वाली रात आज़माएँ", kind_demo_sub: "नमूना ट्रेनों पर सिम्युलेटेड कोहरा। घड़ी आपके हाथ में; कुछ भेजा नहीं जाता।",
+    kind_live: "असली यात्रा पर नज़र रखें", kind_live_sub: "असली समय पर चलता है और हर मिनट जाँचता है।",
+    route: "रूट", date: "पहली ट्रेन की तारीख़",
+    real_t: "असली ट्रेनें", real_d: "RailRadar से समय-सारणी और रनिंग स्टेटस (यात्रियों से मिली, अनौपचारिक)।",
+    from_code: "कहाँ से", via_code: "कहाँ बदलेंगे", to_code: "कहाँ तक", codes_hint: "स्टेशन कोड, जैसे NDLS, LKO, GKP।",
+    rr_budget: (n, of) => `इस महीने ${of} में से ${n} मुफ़्त अनुरोध बाक़ी।`,
+    rr_off: "इस सर्वर पर असली ट्रेनें बंद हैं। नमूना समय-सारणी इस्तेमाल होगी।",
+    next: "आगे", back: "पीछे",
+    w2_title: "अपनी ट्रेनें चुनें", w2_sub: "बदलने के समय का अंतर बताता है कि आपके पास कितनी गुंजाइश है।",
+    first_from: (s) => `${s} से पहली ट्रेन`, pick_first: "कनेक्शन देखने के लिए पहली ट्रेन चुनें।",
+    no_conns: "इस ट्रेन के 12 घंटे के भीतर कोई कनेक्शन नहीं।", no_trains: "इस रूट और तारीख़ पर कोई ट्रेन नहीं मिली।",
+    gap: (n) => `${n} मिनट का अंतर`, comfortable: "आराम से", tight: "कम समय", risky: "जोखिम", spare: (n) => `${n} मिनट बचे`,
+    w3_title: "आपको अलर्ट कैसे भेजें?", w3_sub: "आप इन्हें बाद में बदल सकते हैं।",
+    contact: "अलर्ट यहाँ भेजें", contact_ph: "ईमेल या फ़ोन नंबर", contact_hint: "वैकल्पिक। ख़ाली छोड़ें तो अलर्ट सिर्फ़ ऐप में दिखेंगे।",
+    travelling: "साथ में", mob_normal: "हल्का सामान", mob_normal_sub: "जल्दी प्लेटफ़ॉर्म बदल लेंगे",
+    mob_luggage: "भारी सामान", mob_luggage_sub: "बदलने के लिए ज़्यादा समय", mob_assisted: "सहायता चाहिए",
+    mob_assisted_sub: "पहले अलर्ट, ज़्यादा समय, स्टेशन पर मदद",
+    sleep_t: "स्लीप मोड", sleep_d: "कनेक्शन से 90 मिनट पहले तक कोई संदेश नहीं, जब तक बहुत ज़रूरी न हो।",
+    scenario: "आज रात का कोहरा", summary: "सारांश", start: "नज़र रखना शुरू करें",
+    s_route: "रूट", s_trains: "ट्रेनें", s_alerts: "अलर्ट", app_only: "सिर्फ़ ऐप में",
+    all_journeys: "सभी यात्राएँ",
+    sub_ON_TRACK: "आपका कनेक्शन सुरक्षित लग रहा है। कुछ बदला तो ही हम बताएँगे।",
+    sub_WATCH: "पहली ट्रेन देरी से चल रही है। हम उस पर क़रीब से नज़र रख रहे हैं।",
+    sub_AT_RISK: "ट्रेन बदलने से चूक सकते हैं। दूसरी ट्रेनें नीचे दी हैं।",
+    sub_LIKELY_MISSED: "शायद कनेक्शन छूट जाएगा। अभी दूसरी ट्रेन के बारे में सोचें।",
+    sub_MISSED: "कनेक्शन छूट गया। आपकी मंज़िल की अगली ट्रेनें ये हैं।",
+    sub_CONNECTED: "आपको अगली ट्रेन मिल गई। यात्रा शुभ हो।",
+    waiting: "पहले अपडेट का इंतज़ार…", chance_missing: "छूटने की संभावना", arrives: (s) => `${s} पहुँचेगी`,
+    spare_time: "बदलने के लिए बचा समय", reach: (c) => `${c} पहुँचें`, min: "मिनट", outcome: "नतीजा",
+    missed: "छूट गई", made_it_short: "मिल गई", no_reports: "अभी कोई रिपोर्ट नहीं", last_update: (n) => `${n} मिनट पहले अपडेट`,
+    held_chip: "अलर्ट रुका: डेटा अधूरा", held_tip: "जोखिम ज़्यादा है, पर डेटा अधूरा है, इसलिए अलर्ट रुका है",
+    low_conf: "कम भरोसा", alert_held: (t) => `अलर्ट ${t} तक रुका`, told_made_it: "आपको ट्रेन मिल गई",
+    change_took: (n) => `बदलने में ${n} मिनट`, made_it_btn: "मुझे ट्रेन मिल गई", change_ph: "बदलने में (मिनट)",
+    backups_title: (c) => `${c} के लिए दूसरी ट्रेनें`, backups_sub: "अगर कनेक्शन छूट जाए", switch: "बदलें",
+    later: (n) => `${n} मिनट बाद`, why_title: "हम ऐसा क्यों सोचते हैं", as_of: (t) => `${t} तक`, sim_time: "सिम्युलेटेड समय",
+    access_title: (s) => `${s} पर सहायता`, details: "विवरण", tab_chart: "समय के साथ जोखिम", tab_decisions: "फ़ैसले",
+    tab_updates: "ट्रेन अपडेट", tab_learned: "हमने क्या सीखा",
+    messages: "संदेश", messages_none: "अभी कुछ नहीं भेजा। कनेक्शन सच में ख़तरे में हो तभी हम बताते हैं।",
+    sent_to: (c) => `${c} पर भेजा`, in_app: "सिर्फ़ ऐप में (कोई संपर्क नहीं दिया)", full_msg: "पूरा संदेश",
+    settings: "सेटिंग्स", sleep: "स्लीप मोड", wake: (t) => `हम ${t} पर जगाएँगे`,
+    share: "परिवार के लिए लिंक", share_d: "सिर्फ़ देखने वाला पेज: यात्रा और जोखिम। आपकी संपर्क जानकारी कभी नहीं।",
+    copy: "कॉपी", copied: "लिंक कॉपी हुआ", stop: "नज़र रखना बंद करें", stop_confirm: "इस यात्रा पर नज़र रखना बंद करें और इतिहास मिटाएँ?",
+    demo_title: "डेमो नियंत्रण", demo_badge: "सिम्युलेटेड रात", step10: "+10 मिनट", play: "चलाएँ", pause: "रोकें",
+    to_end: "अंत तक", restart: "फिर से", speed: "गति", slow: "धीमी", normal: "सामान्य", fast: "तेज़",
+    rel_now: "पहली ट्रेन अभी आनी है", rel_before: (n) => `पहली ट्रेन आने से ${n} मिनट पहले`,
+    rel_after: (n) => `पहली ट्रेन के तय समय के ${n} मिनट बाद`,
+    live_title: "देरी बताएँ", live_d: "स्टेशन बोर्ड या ऐप पर देरी दिखी? जोड़ें, हम फिर से जाँचेंगे।",
+    r_delay: "देरी (मिनट)", r_source: "स्रोत", r_arrived: (c) => `${c} पहुँच गई`, r_submit: "रिपोर्ट जोड़ें",
+    real_note: "रनिंग स्टेटस RailRadar से (यात्रियों से मिली, अनौपचारिक)।",
+    t_created: "कनेक्शन पर नज़र रखी जा रही है", t_switched: "दूसरी ट्रेन पर बदल दिया", t_made_it: "धन्यवाद! इससे अगले यात्री को मदद मिलेगी।",
+    t_report: "रिपोर्ट जुड़ गई", t_stopped: "नज़र रखना बंद",
+    fog_dense_fog: "घना कोहरा", fog_fog: "कोहरा", fog_mist: "धुंध", fog_clear: "साफ़ मौसम",
+    offline: (t) => `आप ऑफ़लाइन हैं। इस डिवाइस पर सहेजा आख़िरी अपडेट दिख रहा है${t ? ` (${t})` : ""}।`,
   },
 };
-const STATE_LABEL_HI = {
-  ON_TRACK: "ठीक है", WATCH: "नज़र में", AT_RISK: "ख़तरे में", LIKELY_MISSED: "शायद छूटेगी", MISSED: "छूट गई", CONNECTED: "मिल गई",
+UI.en.conn_from = (a, b) => `Connection from ${a} to ${b}`;
+UI.hi.conn_from = (a, b) => `${a} से ${b} की अगली ट्रेन`;
+
+const STATE_LABEL = {
+  en: { ON_TRACK: "On track", WATCH: "Watching", AT_RISK: "At risk", LIKELY_MISSED: "Likely missed", MISSED: "Missed", CONNECTED: "Connected" },
+  hi: { ON_TRACK: "ठीक है", WATCH: "नज़र में", AT_RISK: "ख़तरे में", LIKELY_MISSED: "शायद छूटेगी", MISSED: "छूट गई", CONNECTED: "मिल गई" },
 };
+const HEADLINE_HI = {
+  ON_TRACK: "कनेक्शन सुरक्षित लग रहा है", WATCH: "देरी पर नज़र", AT_RISK: "कनेक्शन ख़तरे में",
+  LIKELY_MISSED: "कनेक्शन शायद छूटेगा", MISSED: "कनेक्शन छूट गया", CONNECTED: "कनेक्शन मिल गया",
+};
+const STATE_ICON = { ON_TRACK: "check-circle", WATCH: "eye", AT_RISK: "alert", LIKELY_MISSED: "x-circle", MISSED: "x-circle", CONNECTED: "check-circle" };
+const KIND_STATE = { AT_RISK: "AT_RISK", LIKELY_MISSED: "LIKELY_MISSED", ALL_CLEAR: "ON_TRACK", MISSED: "MISSED", CONNECTED: "CONNECTED", SWITCHED: "ON_TRACK" };
 
 function L(key, ...args) {
   const v = UI[state.lang][key] ?? UI.en[key];
   return typeof v === "function" ? v(...args) : v;
 }
 
-function applyLang() {
-  document.documentElement.lang = state.lang;
-  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = L(el.dataset.i18n); });
-  document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = L(el.dataset.i18nPh); });
-  const btn = $("lang-toggle");
-  if (btn) { btn.textContent = L("lang_button"); btn.lang = state.lang === "hi" ? "en" : "hi"; }
-}
-
-async function toggleLang() {
-  state.lang = state.lang === "hi" ? "en" : "hi";
-  localStorage.setItem("fogmode-lang", state.lang);
-  applyLang();
-  if (state.tripId) await tripAction("settings", { lang: state.lang }); // re-explains the trip in the new language
-}
-
-const STATE_LABEL = {
-  ON_TRACK: "ON TRACK", WATCH: "WATCHING", AT_RISK: "AT RISK",
-  LIKELY_MISSED: "LIKELY MISSED", MISSED: "MISSED", CONNECTED: "CONNECTED",
-};
-const STATE_ICON = { ON_TRACK: "✓", WATCH: "◐", AT_RISK: "⚠", LIKELY_MISSED: "✕", MISSED: "✕", CONNECTED: "✓" };
-const KIND_STATE = { AT_RISK: "AT_RISK", LIKELY_MISSED: "LIKELY_MISSED", ALL_CLEAR: "ON_TRACK", MISSED: "MISSED", CONNECTED: "CONNECTED", SWITCHED: "ON_TRACK" };
-
 // ---- helpers --------------------------------------------------------------------------------
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="icons.svg#${name}"/></svg>`;
 const hhmm = (iso) => (iso ? iso.slice(11, 16) : "–");
 const pct = (p) => (p == null ? "–" : `${Math.round(p * 100)}`);
 const minsBetween = (a, b) => (new Date(b) - new Date(a)) / 60000;
+const duration = (a, b) => { const m = Math.round(minsBetween(a, b)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`; };
+const stationName = (code) => {
+  const s = state.stations[code];
+  if (!s) return code;
+  return state.lang === "hi" && s.name_hi ? s.name_hi : s.name;
+};
+const niceDate = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(+d) ? iso : d.toLocaleDateString(state.lang === "hi" ? "hi-IN" : "en-IN", { weekday: "short", day: "numeric", month: "short" });
+};
+
+function badge(st) {
+  return `<span class="badge st-${esc(st)}">${icon(STATE_ICON[st] || "info")}${esc(STATE_LABEL[state.lang][st] || st)}</span>`;
+}
+
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.innerHTML = `${icon(kind === "error" ? "alert" : "check")}<span>${esc(msg)}</span>`;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
@@ -115,491 +235,565 @@ async function api(path, opts = {}) {
 
 function showOffline(savedAt) {
   const el = $("offline-banner");
-  if (!el) return;
   el.hidden = !savedAt && navigator.onLine;
   if (!el.hidden) {
     const when = savedAt && !Number.isNaN(Date.parse(savedAt)) ? new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
-    el.textContent = `No connection. Showing the last update saved on this phone${when ? ` (${when})` : ""}. It refreshes when you're back online.`;
+    el.innerHTML = `${icon("wifi-off")}${esc(L("offline", when))}`;
   }
 }
-
 window.addEventListener("offline", () => showOffline(null));
-window.addEventListener("online", () => { showOffline(null); if (state.tripId) openTrip(state.tripId); });
+window.addEventListener("online", () => { showOffline(null); route(); });
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => undefined));
 }
 
-function badge(st) {
-  const label = state.lang === "hi" ? STATE_LABEL_HI[st] : STATE_LABEL[st];
-  return `<span class="badge st-${esc(st)}"><span class="dot"></span><span aria-hidden="true">${STATE_ICON[st] || ""}</span>${esc(label || st)}</span>`;
+// ---- shell + router ------------------------------------------------------------------------------
+
+function applyLang() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = L(el.dataset.i18n); });
+  const btn = $("lang-toggle");
+  btn.querySelector("span").textContent = L("lang_button");
+  btn.lang = state.lang === "hi" ? "en" : "hi";
 }
 
-// ---- trip form ------------------------------------------------------------------------------
+async function toggleLang() {
+  state.lang = state.lang === "hi" ? "en" : "hi";
+  localStorage.setItem("fogmode-lang", state.lang);
+  applyLang();
+  if (state.tripId && location.hash.startsWith("#/trip/")) {
+    try { state.view = await api(`/trips/${state.tripId}/settings`, { method: "POST", body: { lang: state.lang } }); } catch (_) { /* keep */ }
+  }
+  route();
+}
+
+function stopTimers() {
+  stopPlay();
+  clearInterval(state.liveTimer);
+  state.liveTimer = null;
+}
+
+async function route() {
+  const h = location.hash || "#/";
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
+    (a.dataset.nav === "home" && (h === "#/" || h.startsWith("#/trip"))) || (a.dataset.nav === "about" && h === "#/about")));
+  $("new-btn").hidden = h.startsWith("#/new");
+  const trip = h.match(/^#\/trip\/([\w-]+)/);
+  if (!trip) { stopTimers(); state.tripId = null; state.view = null; }
+  try {
+    if (trip) return await showTripPage(trip[1]);
+    if (h.startsWith("#/new")) return renderWizard(h.split("/")[2] || null);
+    if (h === "#/about") return renderLanding(false);
+    return await renderHome();
+  } catch (err) {
+    $("view").innerHTML = `<div class="card empty-state">${icon("alert")}<h2>Something went wrong</h2><p>${esc(err.message)}</p><a class="btn" href="#/">${esc(L("all_journeys"))}</a></div>`;
+  }
+}
 
 async function init() {
   state.catalog = await api("/catalog");
-  $("data-note").textContent = state.catalog.data_note;
-  $("f-corridor").innerHTML = state.catalog.corridors
-    .map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join("");
-  $("f-scenario").innerHTML = state.catalog.scenarios
-    .map((s) => `<option value="${esc(s.key)}">${esc(s.title)}</option>`).join("");
-  $("f-scenario").value = "creeping_delay";
-  const lko = state.catalog.corridors.findIndex((c) => c.via === "LKO");
-  if (lko >= 0) $("f-corridor").value = String(lko); // default demo: overnight Delhi → Lucknow → Gorakhpur
-  const tomorrow = new Date(Date.now() + 86400000);
-  $("f-date").value = tomorrow.toISOString().slice(0, 10);
-
-  $("f-corridor").addEventListener("change", loadLeg1);
-  $("f-date").addEventListener("change", () => { if (!realTrains()) loadLeg1(); });
-  $("f-real").addEventListener("change", onRealChange);
-  $("f-find").addEventListener("click", () => { $("form-error").textContent = ""; loadLeg1(); });
-  refreshRailRadar();
-  $("f-leg1").addEventListener("change", loadLeg2);
-  $("f-scenario").addEventListener("change", showScenarioDesc);
-  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", onModeChange));
-  $("trip-form").addEventListener("submit", onCreate);
-  $("delete-trip").addEventListener("click", onDelete);
+  state.catalog.stations.forEach((s) => { state.stations[s.code] = s; });
+  const pill = $("sample-pill");
+  pill.hidden = false;
+  pill.title = state.catalog.data_note;
   $("lang-toggle").addEventListener("click", toggleLang);
+  $("view").addEventListener("click", onClick);
+  $("view").addEventListener("change", onChange);
+  $("view").addEventListener("input", onInput);
+  $("view").addEventListener("submit", onSubmit);
+  window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+  window.addEventListener("resize", () => { if (state.view && state.tab === "chart") renderChart(state.view); });
   applyLang();
-  $("hero").addEventListener("click", onHeroClick);
-  $("hero").addEventListener("change", onHeroChange);
-  $("alternatives").addEventListener("click", onSwitchClick);
-
-  showScenarioDesc();
-  await loadLeg1("92411");
-  await refreshList();
-  const first = (await api("/trips"))[0];
-  if (first) openTrip(first.trip_id);
+  api("/railradar").then((rr) => { state.railradar = rr; }).catch(() => { state.railradar = { enabled: false }; });
+  await route();
 }
 
-function realTrains() {
-  return !$("f-real-wrap").hidden && $("f-real").checked;
+// ---- landing + home ------------------------------------------------------------------------------
+
+function landingHtml(full) {
+  return `
+    <section class="hero-landing">
+      <span class="eyebrow">${icon("fog")}${esc(L("eyebrow"))}</span>
+      <h1>${esc(L("hero_title"))}</h1>
+      <p class="lead">${esc(L("hero_lead"))}</p>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="#/new/demo">${icon("sparkles")}${esc(L("cta_demo"))}</a>
+        <a class="btn btn-lg" href="#/new/live">${icon("train")}${esc(L("cta_live"))}</a>
+      </div>
+    </section>
+    <section class="section grid-3">
+      ${[["bell", "f1"], ["clock", "f2"], ["swap", "f3"]].map(([ic, k]) => `
+        <div class="card feature"><div class="feature-icon">${icon(ic)}</div><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></div>`).join("")}
+    </section>
+    <section class="section">
+      <div class="section-title"><h2>${esc(L("proof_title"))}</h2><a href="compare.html">${esc(L("proof_link"))} ${icon("arrow-right")}</a></div>
+      <div class="card proof">
+        <div><div class="big">99.3%</div><div class="lbl">${esc(L("p1"))}</div><div class="vs">${esc(L("p1_vs"))}</div></div>
+        <div><div class="big">16.9%</div><div class="lbl">${esc(L("p2"))}</div><div class="vs">${esc(L("p2_vs"))}</div></div>
+        <div><div class="big">0.08</div><div class="lbl">${esc(L("p3"))}</div><div class="vs">${esc(L("p3_vs"))}</div></div>
+      </div>
+    </section>
+    <section class="section">
+      <div class="section-title"><h2>${esc(L("how_title"))}</h2></div>
+      <ol class="steps">${["h1", "h2", "h3"].map((k) => `<li class="card"><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></li>`).join("")}</ol>
+    </section>
+    ${full ? `<section class="section">
+      <div class="section-title"><h2>${esc(L("also_title"))}</h2></div>
+      <div class="grid-2">${[["moon", "a1"], ["message", "a2"], ["users", "a3"], ["wifi-off", "a4"]].map(([ic, k]) =>
+        `<div class="card card-pad row" style="flex-wrap:nowrap; align-items:flex-start">${icon(ic)}<span>${esc(L(k))}</span></div>`).join("")}</div>
+    </section>` : ""}`;
 }
 
-function corridor() {
-  if (realTrains()) {
-    const code = (id) => $(id).value.trim().toUpperCase();
-    return { from: code("f-from"), via: code("f-via"), to: code("f-to"), source: "railradar" };
-  }
-  return state.catalog.corridors[Number($("f-corridor").value)];
+function renderLanding(full = true) {
+  $("view").innerHTML = landingHtml(full || location.hash === "#/about");
 }
 
+async function renderHome() {
+  state.trips = await api("/trips");
+  if (!state.trips.length) { renderLanding(true); return; }
+  $("view").innerHTML = `
+    <div class="page-head">
+      <div><h1>${esc(L("journeys_title"))}</h1><p>${esc(L("journeys_sub"))}</p></div>
+      <div class="row">
+        <a class="btn" href="#/new/demo">${icon("sparkles")}${esc(L("cta_demo"))}</a>
+      </div>
+    </div>
+    <div class="journey-grid">${state.trips.map(journeyCard).join("")}</div>`;
+}
+
+function journeyCard(t) {
+  const [from, via, to] = t.route.split(" → ");
+  const terminal = t.state === "MISSED" || t.state === "CONNECTED";
+  return `
+    <button class="card journey-card st-${esc(t.state)}" data-action="open" data-id="${esc(t.trip_id)}">
+      <div class="jc-top">${badge(t.state)}<span class="chip">${icon(t.mode === "demo" ? "sparkles" : "live")}${esc(L(t.mode))}</span></div>
+      <div class="jc-route">${esc(stationName(from))} ${icon("arrow-right")} ${esc(stationName(to))}</div>
+      <div class="jc-meta"><span>${icon("calendar")} ${esc(niceDate(t.date))}</span><span>${icon("train")} ${esc(t.trains)}</span><span>${esc(L("change_at", stationName(via)))}</span></div>
+      ${terminal ? "" : `<div class="jc-risk"><div class="meter"><span style="width:${Math.max(2, Math.round((t.p_miss || 0) * 100))}%"></span></div>
+        <span class="num"><strong>${pct(t.p_miss)}%</strong> ${esc(L("chance"))}</span></div>`}
+    </button>`;
+}
+
+// ---- new journey wizard ------------------------------------------------------------------------------
+
+function newWizard(kind) {
+  const lko = state.catalog.corridors.findIndex((c) => c.via === "LKO");
+  return {
+    step: 1, mode: kind === "live" ? "live" : "demo", corridor: lko >= 0 ? lko : 0, real: false,
+    from: "", via: "", to: "", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    trains: null, conns: null, leg1: null, leg2: null, loading: false, error: "",
+    mobility: "normal", contact: "", sleep: false, scenario: "creeping_delay",
+  };
+}
+
+function wizRoute(w) {
+  if (w.real) return { from: w.from.trim().toUpperCase(), via: w.via.trim().toUpperCase(), to: w.to.trim().toUpperCase(), source: "railradar" };
+  return state.catalog.corridors[w.corridor];
+}
 const srcParam = (c) => (c.source ? `&source=${c.source}` : "");
 
-async function loadLeg1(preferred) {
-  const c = corridor();
-  if (c.source && !(c.from && c.via && c.to)) { $("f-leg1").innerHTML = ""; $("f-leg2").innerHTML = ""; return; }
-  let trains;
+function renderWizard(kind) {
+  if (!state.wiz || kind !== null) state.wiz = newWizard(kind);
+  if (kind !== null) { history.replaceState(null, "", "#/new"); }
+  const w = state.wiz;
+  const steps = [L("step1"), L("step2"), L("step3")];
+  const body = w.step === 1 ? wizStep1(w) : w.step === 2 ? wizStep2(w) : wizStep3(w);
+  $("view").innerHTML = `
+    <div class="wizard">
+      <a class="back" href="#/">${icon("arrow-left")}${esc(L("all_journeys"))}</a>
+      <ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 < w.step ? "done" : i + 1 === w.step ? "current" : ""}">${i + 1}. ${esc(s)}</li>`).join("")}</ol>
+      <form class="card wizard-panel" id="wiz-form" autocomplete="off" novalidate>
+        ${body}
+        <p class="form-error" role="alert">${esc(w.error)}</p>
+        <div class="wizard-nav">
+          ${w.step > 1 ? `<button type="button" class="btn" data-action="wiz-back">${icon("arrow-left")}${esc(L("back"))}</button>` : `<span></span>`}
+          ${w.step < 3
+            ? `<button type="submit" class="btn btn-primary" ${w.loading ? "disabled" : ""}>${esc(L("next"))}${icon("arrow-right")}</button>`
+            : `<button type="submit" class="btn btn-primary" ${w.loading ? "disabled" : ""}>${icon("eye")}${esc(L("start"))}</button>`}
+        </div>
+      </form>
+    </div>`;
+  document.querySelectorAll(".train-list").forEach((list) => {
+    const sel = list.querySelector('[aria-checked="true"]');
+    if (sel) list.scrollTop = Math.max(0, sel.offsetTop - 8);
+  });
+}
+
+function choice(action, value, checked, ic, title, sub, disabled = false) {
+  return `<button type="button" class="choice" role="radio" aria-checked="${checked}" aria-label="${esc(sub ? `${title}. ${sub}` : title)}" data-action="${action}" data-value="${esc(value)}" ${disabled ? "disabled" : ""}>
+    ${ic ? `<span class="choice-icon">${icon(ic)}</span>` : ""}
+    <span><span class="choice-title">${esc(title)}</span>${sub ? `<span class="choice-sub" style="display:block">${esc(sub)}</span>` : ""}</span>
+    <span class="check">${icon("check")}</span></button>`;
+}
+
+function wizStep1(w) {
+  const rr = state.railradar || { enabled: false };
+  return `
+    <h2>${esc(L("w1_title"))}</h2><p class="sub">${esc(L("w1_sub"))}</p>
+    <div class="stack-lg">
+      <div class="choice-grid" role="radiogroup">
+        ${choice("wiz-mode", "demo", w.mode === "demo", "sparkles", L("kind_demo"), L("kind_demo_sub"))}
+        ${choice("wiz-mode", "live", w.mode === "live", "live", L("kind_live"), L("kind_live_sub"))}
+      </div>
+      ${w.mode === "live" ? `
+        <label class="switch"><input type="checkbox" id="w-real" ${w.real ? "checked" : ""} ${rr.enabled ? "" : "disabled"}>
+          <span class="switch-text"><strong>${esc(L("real_t"))}</strong><span>${esc(rr.enabled ? `${L("real_d")} ${L("rr_budget", rr.remaining, rr.limit)}` : L("rr_off"))}</span></span></label>` : ""}
+      ${w.real ? `
+        <div>
+          <div class="grid-3">
+            <label class="field"><span>${esc(L("from_code"))}</span><input class="input code" data-wiz="from" value="${esc(w.from)}" placeholder="NDLS" maxlength="6"></label>
+            <label class="field"><span>${esc(L("via_code"))}</span><input class="input code" data-wiz="via" value="${esc(w.via)}" placeholder="LKO" maxlength="6"></label>
+            <label class="field"><span>${esc(L("to_code"))}</span><input class="input code" data-wiz="to" value="${esc(w.to)}" placeholder="GKP" maxlength="6"></label>
+          </div>
+          <p class="hint" style="margin-top:6px">${esc(L("codes_hint"))}</p>
+        </div>` : `
+        <div class="field"><span class="field-label">${esc(L("route"))}</span>
+          <div class="choice-grid" role="radiogroup">${state.catalog.corridors.map((c, i) =>
+            choice("wiz-corridor", i, w.corridor === i, "route", `${stationName(c.from)} → ${stationName(c.to)}`, L("change_at", stationName(c.via)))).join("")}</div>
+        </div>`}
+      <label class="field" style="max-width:260px"><span>${esc(L("date"))}</span><input type="date" class="input" data-wiz="date" value="${esc(w.date)}" required></label>
+    </div>`;
+}
+
+function gapClass(buffer) { return buffer >= 40 ? ["gap-good", L("comfortable")] : buffer >= 20 ? ["gap-tight", L("tight")] : ["gap-risky", L("risky")]; }
+
+function trainOpt(t, action, checked, tag = "") {
+  return `<button type="button" class="train-opt" role="radio" aria-checked="${checked}" aria-label="${esc(`${t.train_no} ${t.train_name}, ${hhmm(t.sched_dep)} to ${hhmm(t.sched_arr)}`)}" data-action="${action}" data-value="${esc(action === "wiz-leg2" ? `${t.train_no}|${t.date}` : t.train_no)}">
+    <span>
+      <span class="t-no">${esc(t.train_no)}</span><span class="t-name">${esc(t.train_name)}</span>
+      <span class="t-times"><strong>${hhmm(t.sched_dep)}</strong><span class="t-line"></span><strong>${hhmm(t.sched_arr)}</strong><span class="t-dur">${duration(t.sched_dep, t.sched_arr)}</span></span>
+    </span>${tag}</button>`;
+}
+
+function wizStep2(w) {
+  const c = wizRoute(w);
+  const skel = `<div class="stack">${[1, 2, 3].map(() => `<div class="skeleton" style="height:64px"></div>`).join("")}</div>`;
+  const trains = w.trains == null ? skel : w.trains.length ? `<div class="train-list" role="radiogroup">${w.trains.map((t) => trainOpt(t, "wiz-leg1", t.train_no === w.leg1)).join("")}</div>`
+    : `<div class="notice">${icon("info")}${esc(L("no_trains"))}</div>`;
+  let conns = "";
+  if (!w.leg1) conns = `<div class="notice">${icon("info")}${esc(L("pick_first"))}</div>`;
+  else if (w.conns == null) conns = skel;
+  else if (!w.conns.length) conns = `<div class="notice warn">${icon("alert")}${esc(L("no_conns"))}</div>`;
+  else {
+    conns = `<div class="train-list" role="radiogroup">${w.conns.map((o) => {
+      const [cls, label] = gapClass(o.buffer_min);
+      return trainOpt(o, "wiz-leg2", `${o.train_no}|${o.date}` === w.leg2, `<span class="gap-tag ${cls}">${esc(label)}<small>${esc(L("gap", o.gap_min))}</small></span>`);
+    }).join("")}</div>`;
+  }
+  return `
+    <h2>${esc(L("w2_title"))}</h2><p class="sub">${esc(L("w2_sub"))}</p>
+    <div class="stack-lg">
+      <div class="field"><span class="field-label">${esc(L("first_from", stationName(c.from)))}</span>${trains}</div>
+      <div class="field" id="conn-field"><span class="field-label">${esc(L("conn_from", stationName(c.via), stationName(c.to)))}</span>${conns}</div>
+    </div>`;
+}
+
+function wizStep3(w) {
+  const c = wizRoute(w);
+  const leg1 = (w.trains || []).find((t) => t.train_no === w.leg1);
+  const leg2 = (w.conns || []).find((o) => `${o.train_no}|${o.date}` === w.leg2);
+  return `
+    <h2>${esc(L("w3_title"))}</h2><p class="sub">${esc(L("w3_sub"))}</p>
+    <div class="stack-lg">
+      <label class="field"><span>${esc(L("contact"))}</span>
+        <input class="input" type="text" data-wiz="contact" value="${esc(w.contact)}" placeholder="${esc(L("contact_ph"))}" inputmode="email">
+        <span class="hint">${esc(L("contact_hint"))}</span></label>
+      <div class="field"><span class="field-label">${esc(L("travelling"))}</span>
+        <div class="choice-grid" role="radiogroup">
+          ${choice("wiz-mob", "normal", w.mobility === "normal", "bag", L("mob_normal"), L("mob_normal_sub"))}
+          ${choice("wiz-mob", "luggage", w.mobility === "luggage", "luggage", L("mob_luggage"), L("mob_luggage_sub"))}
+          ${choice("wiz-mob", "assisted", w.mobility === "assisted", "access", L("mob_assisted"), L("mob_assisted_sub"))}
+        </div></div>
+      <label class="switch"><input type="checkbox" id="w-sleep" ${w.sleep ? "checked" : ""}>
+        <span class="switch-text"><strong>${esc(L("sleep_t"))}</strong><span>${esc(L("sleep_d"))}</span></span></label>
+      ${w.mode === "demo" ? `<div class="field"><span class="field-label">${esc(L("scenario"))}</span>
+        <div class="choice-grid" role="radiogroup">${state.catalog.scenarios.map((s) =>
+          choice("wiz-scen", s.key, w.scenario === s.key, null, s.title, s.description)).join("")}</div></div>` : ""}
+      <dl class="summary">
+        <dt>${esc(L("s_route"))}</dt><dd>${esc(stationName(c.from))} → ${esc(stationName(c.via))} → ${esc(stationName(c.to))}</dd>
+        <dt>${esc(L("s_trains"))}</dt><dd>${leg1 ? `${esc(leg1.train_no)} ${hhmm(leg1.sched_dep)}` : "–"}${leg2 ? ` · ${esc(leg2.train_no)} ${hhmm(leg2.sched_dep)}` : ""}</dd>
+        <dt>${esc(L("s_alerts"))}</dt><dd>${esc(w.contact.trim() || L("app_only"))}${w.sleep ? ` · ${esc(L("sleep_t"))}` : ""}</dd>
+      </dl>
+    </div>`;
+}
+
+async function wizLoadTrains() {
+  const w = state.wiz;
+  const c = wizRoute(w);
+  w.trains = null; w.conns = null; w.leg1 = null; w.leg2 = null;
+  renderWizard(null);
   try {
-    trains = await api(`/trains?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&date=${$("f-date").value}${srcParam(c)}`);
-  } catch (err) {
-    $("form-error").textContent = err.message;
-    trains = [];
-  }
-  $("f-leg1").innerHTML = trains.map((t) =>
-    `<option value="${esc(t.train_no)}">${esc(t.train_no)} ${esc(t.train_name)}: ${hhmm(t.sched_dep)} → ${hhmm(t.sched_arr)}</option>`
-  ).join("");
-  if (typeof preferred === "string" && trains.some((t) => t.train_no === preferred)) $("f-leg1").value = preferred;
-  await loadLeg2(typeof preferred === "string" ? "93505" : null);
+    w.trains = await api(`/trains?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&date=${w.date}${srcParam(c)}`);
+  } catch (err) { w.trains = []; w.error = err.message; }
+  const pref = w.trains.find((t) => t.train_no === "92411");
+  if (pref && !c.source) { w.leg1 = pref.train_no; await wizLoadConns("93505"); return; }
+  renderWizard(null);
 }
 
-async function loadLeg2(preferred) {
-  const c = corridor();
-  const leg1 = $("f-leg1").value;
-  if (!leg1) { $("f-leg2").innerHTML = ""; return; }
-  let opts;
+async function wizLoadConns(preferred) {
+  const w = state.wiz;
+  const c = wizRoute(w);
+  w.conns = null; w.leg2 = null;
+  renderWizard(null);
   try {
-    opts = await api(`/connections?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&to=${encodeURIComponent(c.to)}&date=${$("f-date").value}&leg1_train=${encodeURIComponent(leg1)}${srcParam(c)}`);
-  } catch (err) {
-    $("form-error").textContent = err.message;
-    opts = [];
+    w.conns = await api(`/connections?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&to=${encodeURIComponent(c.to)}&date=${w.date}&leg1_train=${encodeURIComponent(w.leg1)}${srcParam(c)}`);
+  } catch (err) { w.conns = []; w.error = err.message; }
+  const pick = w.conns.find((o) => o.train_no === preferred) || w.conns.find((o) => o.buffer_min >= 20) || w.conns[0];
+  if (pick) w.leg2 = `${pick.train_no}|${pick.date}`;
+  if (c.source) api("/railradar").then((rr) => { state.railradar = rr; }).catch(() => undefined);
+  renderWizard(null);
+}
+
+async function wizNext() {
+  const w = state.wiz;
+  w.error = "";
+  if (w.step === 1) {
+    const c = wizRoute(w);
+    if (w.real && !(c.from && c.via && c.to)) { w.error = L("codes_hint"); return renderWizard(null); }
+    if (!w.date) return renderWizard(null);
+    w.step = 2;
+    return wizLoadTrains();
   }
-  if (c.source) refreshRailRadar();
-  $("f-leg2").innerHTML = opts.map((o) =>
-    `<option value="${esc(o.train_no)}|${esc(o.date)}">${esc(o.train_no)} ${esc(o.train_name)}: ${hhmm(o.sched_dep)} (gap ${o.gap_min} min, buffer ${o.buffer_min})</option>`
-  ).join("") || `<option value="">No connections within 12 h</option>`;
-  if (typeof preferred === "string") {
-    const match = opts.find((o) => o.train_no === preferred);
-    if (match) $("f-leg2").value = `${match.train_no}|${match.date}`;
+  if (w.step === 2) {
+    if (!w.leg1 || !w.leg2) { w.error = L("pick_first"); return renderWizard(null); }
+    w.step = 3;
+    return renderWizard(null);
   }
-}
-
-function onModeChange() {
-  const live = document.querySelector("input[name=mode]:checked").value === "live";
-  $("f-scenario-wrap").hidden = live;
-  $("f-scenario-desc").hidden = live;
-  $("f-real-wrap").hidden = !live;
-  if (!live) $("f-real").checked = false;
-  onRealChange();
-}
-
-async function refreshRailRadar() {
-  try { state.railradar = await api("/railradar"); } catch (_) { state.railradar = { enabled: false }; }
-  const rr = state.railradar;
-  $("f-real").disabled = !rr.enabled;
-  $("f-real-note").textContent = rr.enabled
-    ? L("rr_budget", rr.remaining, rr.limit)
-    : L("rr_off");
-}
-
-function onRealChange() {
-  const real = realTrains();
-  $("f-real-codes").hidden = !real;
-  $("f-find").hidden = !real;
-  $("f-corridor-wrap").hidden = real;
-  $("f-leg1").innerHTML = "";
-  $("f-leg2").innerHTML = "";
-  if (!real) loadLeg1();
-}
-
-function showScenarioDesc() {
-  const s = state.catalog.scenarios.find((x) => x.key === $("f-scenario").value);
-  $("f-scenario-desc").textContent = s ? `${s.description} Expect: ${s.expectation}` : "";
-}
-
-async function onCreate(e) {
-  e.preventDefault();
-  $("form-error").textContent = "";
-  const c = corridor();
-  const [leg2Train, leg2Date] = $("f-leg2").value.split("|");
-  const mode = document.querySelector("input[name=mode]:checked").value;
+  const c = wizRoute(w);
+  const [leg2Train, leg2Date] = w.leg2.split("|");
+  w.loading = true;
+  renderWizard(null);
   try {
     const view = await api("/trips", {
       method: "POST",
       body: {
-        from: c.from, via: c.via, to: c.to, source: c.source, date: $("f-date").value,
-        leg1_train: $("f-leg1").value, leg2_train: leg2Train, leg2_date: leg2Date,
-        mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode, sleep: $("f-sleep").checked, lang: state.lang,
-        scenario: mode === "demo" ? $("f-scenario").value : null,
+        from: c.from, via: c.via, to: c.to, source: c.source, date: w.date,
+        leg1_train: w.leg1, leg2_train: leg2Train, leg2_date: leg2Date,
+        mobility: w.mobility, contact: w.contact.trim(), mode: w.mode, sleep: w.sleep, lang: state.lang,
+        scenario: w.mode === "demo" ? w.scenario : null,
       },
     });
-    await refreshList();
-    showTrip(view);
+    state.wiz = null;
+    state.view = view;
+    toast(L("t_created"));
+    location.hash = `#/trip/${view.trip.trip_id}`;
   } catch (err) {
-    $("form-error").textContent = err.message;
+    w.loading = false; w.error = err.message;
+    renderWizard(null);
   }
 }
 
-// ---- trip list ------------------------------------------------------------------------------
+// ---- trip page -------------------------------------------------------------------------------------
 
-async function refreshList() {
-  const trips = await api("/trips");
-  $("trip-list").innerHTML = trips.length ? trips.map((t) => `
-    <li><button data-id="${esc(t.trip_id)}" class="${t.trip_id === state.tripId ? "active" : ""}">
-      <span><strong>${esc(t.trains)}</strong><span class="sub">${esc(t.route)} · ${esc(t.date)} · ${t.mode === "demo" ? "demo" : "live"}</span></span>
-      ${badge(t.state)}
-    </button></li>`).join("") : `<li class="muted">No trips yet.</li>`;
-  $("trip-list").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => openTrip(b.dataset.id)));
-}
-
-async function openTrip(id) {
-  try {
-    showTrip(await api(`/trips/${id}`));
-  } catch (err) {
-    state.tripId = null;
-    $("trip-view").hidden = true;
-    $("empty-state").hidden = false;
+async function showTripPage(id) {
+  if (state.tripId !== id || !$("t-status")) {
+    stopTimers();
+    state.tripId = id;
+    state.tab = "chart";
+    state.shareOpen = false;
+    $("view").innerHTML = tripSkeleton();
+    if (!state.view || state.view.trip.trip_id !== id) state.view = await api(`/trips/${id}`);
+  } else {
+    state.view = await api(`/trips/${id}`);
   }
-  refreshList();
-}
-
-async function onDelete() {
-  if (!state.tripId) return;
-  if (!confirm("Stop watching this trip and delete its history?")) return;
-  stopPlay();
-  await api(`/trips/${state.tripId}`, { method: "DELETE" });
-  state.tripId = null; state.view = null;
-  $("trip-view").hidden = true;
-  $("empty-state").hidden = false;
-  refreshList();
-}
-
-// ---- trip view ------------------------------------------------------------------------------
-
-function showTrip(view) {
-  const changed = state.tripId !== view.trip.trip_id;
-  state.view = view;
-  state.tripId = view.trip.trip_id;
-  if (changed) stopPlay();
-  $("empty-state").hidden = true;
-  $("trip-view").hidden = false;
-  renderJourney(view);
-  renderHero(view);
-  renderControls(view, changed);
-  renderWhy(view);
-  renderChart(view);
-  renderUpdates(view);
-  renderInbox(view);
-  renderLearned(view);
-  renderAccess(view);
+  renderTrip(state.view, true);
   clearInterval(state.liveTimer);
-  if (view.trip.mode === "live") {
-    state.liveTimer = setInterval(() => openTrip(view.trip.trip_id), 30000);
+  if (state.view.trip.mode === "live") {
+    state.liveTimer = setInterval(async () => {
+      if (state.tripId !== id) return;
+      try { state.view = await api(`/trips/${id}`); renderTrip(state.view, false); } catch (_) { /* offline */ }
+    }, 30000);
   }
 }
 
-function renderJourney(v) {
-  const [l1, l2] = v.trip.legs;
-  const x = v.interchange;
-  const gap = Math.round(minsBetween(l1.sched_arr, l2.sched_dep));
-  const leg = (l, label) => `
-    <div class="leg">
-      <div class="muted small">${label} · ${esc(l.date)}</div>
-      <div class="train">${esc(l.train_no)} ${esc(l.train_name)}</div>
-      <div class="times">
-        <span>${esc(l.from_code)} <strong>${hhmm(l.sched_dep)}</strong>${l.dep_platform ? ` <span class="chip">pf ${esc(l.dep_platform)}</span>` : ""}</span>
-        <span>${esc(l.to_code)} <strong>${hhmm(l.sched_arr)}</strong>${l.arr_platform ? ` <span class="chip">pf ${esc(l.arr_platform)}</span>` : ""}</span>
+function tripSkeleton() {
+  return `
+    <div class="trip-head" id="t-head"><div style="width:100%"><div class="skeleton" style="height:28px;width:40%"></div></div></div>
+    <div class="trip-layout">
+      <div class="trip-main">
+        <section class="card status-card" id="t-status"><div class="skeleton" style="height:220px"></div></section>
+        <section class="card" id="t-route"></section>
+        <section class="card" id="t-backups" hidden></section>
+        <section class="card" id="t-access" hidden></section>
+        <section class="card" id="t-why"></section>
+        <section class="card" id="t-details"></section>
       </div>
+      <aside class="trip-side">
+        <section class="card" id="t-control"></section>
+        <section class="card" id="t-messages"></section>
+        <section class="card" id="t-settings"></section>
+      </aside>
     </div>`;
-  $("journey").innerHTML = `${leg(l1, "First train")}
-    <div class="change">
-      <div class="muted small">change at</div>
-      <div class="stn">${esc(x.name)}</div>
-      <div class="gap">${gap} min scheduled gap</div>
-      <div class="gap">platform change ${x.transfer_min}–${x.transfer_max} min</div>
-    </div>
-    ${leg(l2, "Connection")}`;
 }
 
-function renderHero(v) {
-  const s = v.latest;
-  if (!s) { $("hero").innerHTML = `<p class="muted">${L("waiting")}</p>`; return; }
-  const terminal = s.state === "MISSED" || s.state === "CONNECTED";
-  const stale = s.staleness_min == null ? L("no_reports") : L("last_update", Math.round(s.staleness_min));
-  const fogLabel = s.fog ? L(`fog_${s.fog.label.replace(" ", "_")}`) : "";
-  $("hero").innerHTML = `
+function renderTrip(v, full) {
+  if (!$("t-status")) return;
+  const [l1, l2] = v.trip.legs;
+  const st = (v.latest && v.latest.state) || v.trip.state;
+  $("t-head").innerHTML = `
     <div>
-      <div class="label">${terminal ? L("outcome") : L("chance_missing")}</div>
-      <div class="big">${terminal ? (s.state === "MISSED" ? L("missed") : L("made_it_short")) : `${pct(s.p_miss)}<small>%</small>`}</div>
+      <a class="back" href="#/">${icon("arrow-left")}${esc(L("all_journeys"))}</a>
+      <h1>${esc(stationName(l1.from_code))} ${icon("arrow-right")} ${esc(stationName(l2.to_code))}</h1>
+      <div class="meta">
+        <span>${icon("calendar")} ${esc(niceDate(l1.date))}</span><span>·</span>
+        <span>${esc(L("change_at", stationName(l1.to_code)))}</span>
+        <span class="chip">${icon(v.trip.mode === "demo" ? "sparkles" : "live")}${esc(L(v.trip.mode))}</span>
+        ${v.trip.source === "railradar" ? `<span class="chip" title="${esc(L("real_note"))}">${icon("info")}RailRadar · unofficial</span>` : ""}
+      </div>
     </div>
-    <div>
-      ${badge(s.state)}
-      ${s.held ? ` <span class="chip warn" title="${esc(L("held_tip"))}">${L("held_chip")}</span>` : ""}
-      ${!s.confident && !terminal ? ` <span class="chip warn">${L("low_conf")}</span>` : ""}
-      <div class="headline">${esc(s.headline)}</div>
-      <div class="facts">
-        <span>${L("est_arrival")} <strong>${hhmm(s.est_arrival)}</strong> (±${Math.round(s.arrival_sigma_min)} ${L("min")})</span>
-        <span>${L("buffer")} <strong>${Math.round(s.slack_min)} ${L("min")}</strong></span>
-        <span>${esc(stale)}</span>
-        ${s.destination_eta && s.state !== "MISSED" ? `<span>${L("reach", esc(v.trip.legs[1].to_code))} <strong>${hhmm(s.destination_eta)}</strong></span>` : ""}
-        ${v.trip.pending_alert ? `<span class="chip warn">😴 ${L("alert_held", hhmm(v.wake_at))}</span>` : ""}
-        ${s.fog ? `<span class="chip fog" title="${esc(s.fog.source)}">🌫 ${esc(fogLabel)}${s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? (s.fog.visibility_m / 1000).toFixed(1) + " km" : s.fog.visibility_m + " m"}` : ""}</span>` : ""}
-        ${v.trip.mobility === "assisted" ? `<span class="chip">♿ ${L("mob_assisted")}</span>` : ""}
-      </div>
-      <div class="hero-actions">
-        ${v.trip.made_it
-          ? `<span class="chip">✓ ${L("told_made_it")}${v.trip.made_it.transfer_min ? ` (${L("change_took", v.trip.made_it.transfer_min)})` : ""}</span>`
-          : terminal ? "" : `<button id="made-it">${L("made_it_btn")}</button>
-             <input type="number" id="made-it-min" min="1" max="120" placeholder="${esc(L("change_ph"))}" aria-label="${esc(L("change_ph"))}">`}
-        <label class="radio check"><input type="checkbox" id="sleep-toggle" ${v.trip.sleep ? "checked" : ""}> ${L("sleep")}${v.trip.sleep ? ` (${L("wake", hhmm(v.wake_at))})` : ""}</label>
-        ${v.trip.share_token
-          ? `<div class="share-box"><input type="text" readonly id="share-url" value="${esc(shareUrl(v.trip.share_token))}" aria-label="Share link">
-               <button id="share-copy" class="small">${L("copy")}</button><button id="share-off" class="small">${L("turn_off")}</button></div>`
-          : `<button id="share-on" class="small" title="${esc(L("share_tip"))}">${L("share")}</button>`}
-      </div>
+    ${badge(st)}`;
+  renderStatus(v);
+  renderRoute(v);
+  renderBackups(v);
+  renderAccess(v);
+  renderWhy(v);
+  renderDetails(v, full);
+  renderControl(v, full);
+  renderMessages(v);
+  renderSettings(v);
+}
+
+function renderStatus(v) {
+  const s = v.latest;
+  const el = $("t-status");
+  const l2 = v.trip.legs[1];
+  if (!s) {
+    el.className = "card status-card";
+    el.innerHTML = `<div class="band"></div><div class="status-top"><div class="status-icon">${icon("clock")}</div><div><div class="headline">${esc(L("waiting"))}</div></div></div>`;
+    return;
+  }
+  const terminal = s.state === "MISSED" || s.state === "CONNECTED";
+  el.className = `card status-card st-${s.state}`;
+  const fogLabel = s.fog ? L(`fog_${s.fog.label.replace(" ", "_")}`) : "";
+  const vis = s.fog && s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? `${(s.fog.visibility_m / 1000).toFixed(1)} km` : `${s.fog.visibility_m} m`}` : "";
+  const stale = s.staleness_min == null ? L("no_reports") : L("last_update", Math.round(s.staleness_min));
+  const chips = [
+    s.held ? `<span class="chip warn" title="${esc(L("held_tip"))}">${icon("clock")}${esc(L("held_chip"))}</span>` : "",
+    !s.confident && !terminal && !s.held ? `<span class="chip warn">${icon("info")}${esc(L("low_conf"))}</span>` : "",
+    v.trip.pending_alert ? `<span class="chip accent">${icon("moon")}${esc(L("alert_held", hhmm(v.wake_at)))}</span>` : "",
+    s.fog ? `<span class="chip" title="${esc(s.fog.source)}">${icon("fog")}${esc(fogLabel)}${esc(vis)}</span>` : "",
+    v.trip.mobility === "assisted" ? `<span class="chip">${icon("access")}${esc(L("mob_assisted"))}</span>` : "",
+    terminal ? "" : `<span class="chip">${icon("clock")}${esc(stale)}</span>`,
+  ].join("");
+  const slack = Math.round(s.slack_min);
+  el.innerHTML = `
+    <div class="band"></div>
+    <div class="status-top">
+      <div class="status-icon">${icon(STATE_ICON[s.state] || "info")}</div>
+      <div><div class="headline">${esc(state.lang === "hi" && /^[\x00-\x7F]*$/.test(s.headline) ? HEADLINE_HI[s.state] || s.headline : s.headline)}</div><div class="subline">${esc(L(`sub_${s.state}`))}</div></div>
+    </div>
+    <div class="chips">${chips}</div>
+    <div class="stats">
+      <div><div class="k">${esc(terminal ? L("outcome") : L("chance_missing"))}</div>
+        <div class="v risk">${terminal ? esc(s.state === "MISSED" ? L("missed") : L("made_it_short")) : `${pct(s.p_miss)}<small>%</small>`}</div></div>
+      <div><div class="k">${esc(L("arrives", stationName(v.trip.legs[0].to_code)))}</div>
+        <div class="v">${hhmm(s.est_arrival)}</div><div class="s">±${Math.round(s.arrival_sigma_min)} ${esc(L("min"))}</div></div>
+      <div><div class="k">${esc(L("spare_time"))}</div><div class="v">${slack}<small>${esc(L("min"))}</small></div>
+        <div class="s">${esc(L("gap", Math.round(minsBetween(v.trip.legs[0].sched_arr, l2.sched_dep))))}</div></div>
+      <div><div class="k">${esc(L("reach", stationName(l2.to_code)))}</div>${s.state === "MISSED" && (s.alternatives || [])[0]
+        ? `<div class="v">${hhmm(s.alternatives[0].sched_arr)}</div><div class="s">${esc(s.alternatives[0].train_no)} ${esc(s.alternatives[0].train_name)}</div>`
+        : `<div class="v">${s.destination_eta ? hhmm(s.destination_eta) : "–"}</div>`}</div>
+    </div>
+    ${v.trip.made_it
+      ? `<div class="status-actions"><span class="chip accent">${icon("check")}${esc(L("told_made_it"))}${v.trip.made_it.transfer_min ? ` · ${esc(L("change_took", v.trip.made_it.transfer_min))}` : ""}</span></div>`
+      : terminal ? "" : `<form class="status-actions made-it-form" data-form="made-it">
+          <button type="submit" class="btn btn-sm">${icon("check")}${esc(L("made_it_btn"))}</button>
+          <input class="input" type="number" min="1" max="120" name="minutes" placeholder="${esc(L("change_ph"))}" aria-label="${esc(L("change_ph"))}">
+        </form>`}`;
+}
+
+function renderRoute(v) {
+  const [l1, l2] = v.trip.legs;
+  const x = v.interchange || {};
+  const st = (v.latest && v.latest.state) || v.trip.state;
+  const pf = (p) => (p ? ` · pf ${esc(p)}` : "");
+  $("t-route").className = `card route st-${st}`;
+  $("t-route").innerHTML = `
+    <div class="route-stops">
+      <div class="stop"><span class="time">${hhmm(l1.sched_dep)}</span><span class="stn">${esc(stationName(l1.from_code))}</span><span class="code">${esc(l1.from_code)}${pf(l1.dep_platform)}</span></div>
+      <div class="stop mid"><span class="time">${hhmm(l1.sched_arr)} → ${hhmm(l2.sched_dep)}</span><span class="stn">${esc(stationName(l1.to_code))}</span>
+        <span class="change-note">${esc(L("gap", Math.round(minsBetween(l1.sched_arr, l2.sched_dep))))}${x.transfer_min ? ` · ${x.transfer_min}–${x.transfer_max} ${esc(L("min"))}` : ""}</span></div>
+      <div class="stop end"><span class="time">${hhmm(l2.sched_arr)}</span><span class="stn">${esc(stationName(l2.to_code))}</span><span class="code">${esc(l2.to_code)}</span></div>
+    </div>
+    <div class="route-track"><span class="node"></span><span class="seg"></span><span class="node mid"></span><span class="seg two"></span><span class="node"></span></div>
+    <div class="route-legs">
+      <div class="leg">${icon("train")}<div><strong>${esc(l1.train_no)} ${esc(l1.train_name)}</strong><span>${duration(l1.sched_dep, l1.sched_arr)}${pf(l1.arr_platform)}</span></div></div>
+      <div class="leg"><div><strong>${esc(l2.train_no)} ${esc(l2.train_name)}</strong><span>${duration(l2.sched_dep, l2.sched_arr)}${pf(l2.dep_platform)}</span></div>${icon("train")}</div>
     </div>`;
+}
+
+function renderBackups(v) {
+  const s = v.latest;
+  const alts = (s && s.alternatives) || [];
+  const el = $("t-backups");
+  el.hidden = !alts.length;
+  if (!alts.length) return;
+  const dest = stationName(alts[0].to_code);
+  el.innerHTML = `
+    <div class="card-head"><h2>${icon("swap")}${esc(L("backups_title", dest))}</h2><span class="muted small">${esc(L("backups_sub"))}</span></div>
+    <div class="card-body backup-list">${alts.map((a) => `
+      <div class="backup">
+        <div><div class="b-name">${esc(a.train_no)} ${esc(a.train_name)}</div>
+          <div class="b-sub">${hhmm(a.sched_dep)}${a.dep_platform ? ` · pf ${esc(a.dep_platform)}` : ""} · ${esc(L("spare", a.buffer_min))} · ${pct(a.p_miss)}% ${esc(L("chance"))}</div></div>
+        <div class="b-times"><strong>${hhmm(a.sched_arr)}</strong>${esc(L("later", a.later_by_min))}</div>
+        ${v.trip.made_it ? "<span></span>" : `<button class="btn btn-sm" data-action="switch" data-value="${esc(a.train_no)}|${esc(a.date)}">${icon("swap")}${esc(L("switch"))}</button>`}
+      </div>`).join("")}</div>`;
 }
 
 function renderAccess(v) {
   const st = v.interchange, acc = st && st.access;
-  const show = v.trip.mobility === "assisted" && acc;
-  $("access-card").hidden = !show;
-  if (!show) return;
-  const name = state.lang === "hi" && st.name_hi ? st.name_hi : st.name;
-  $("access-title").textContent = L("access_title", name);
-  $("access-note").textContent = state.lang === "hi" ? acc.note_hi : acc.note_en;
-  $("access-lines").innerHTML = (acc[state.lang] || acc.en).map((l) => `<li>${esc(l)}</li>`).join("");
-}
-
-function renderControls(v, changed) {
-  const el = $("controls");
-  if (v.trip.mode === "live") {
-    const l1 = v.trip.legs[0];
-    el.innerHTML = `
-      <div class="controls">
-        <h2>Live mode</h2>
-        <p class="muted small">Checked every minute against the real clock. Running status comes from a feed adapter, or report it yourself:</p>
-        <form id="report-form" class="live-form">
-          <label>Delay (min)<input type="number" id="r-delay" min="-30" max="1440" required></label>
-          <label>Source<select id="r-source"><option>manual report</option><option>station board</option><option>crowd report</option></select></label>
-          <label class="radio"><input type="checkbox" id="r-arrived"> Arrived at ${esc(l1.to_code)}</label>
-          <button type="submit">Report for ${esc(l1.train_no)}</button>
-        </form>
-        <p class="form-error" id="report-error"></p>
-      </div>`;
-    $("report-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        await api("/status", { method: "POST", body: {
-          train_no: l1.train_no, date: l1.date, delay_min: Number($("r-delay").value),
-          source: $("r-source").value, arrived: $("r-arrived").checked, station: $("r-arrived").checked ? l1.to_code : null,
-        } });
-        openTrip(v.trip.trip_id);
-      } catch (err) { $("report-error").textContent = err.message; }
-    });
-    return;
-  }
-
-  const sim = v.sim || {};
-  const scen = v.scenario || {};
-  const playing = !!state.playTimer;
-  if (!changed && el.querySelector(".controls")) {
-    // Update in place so the play loop does not rebuild the buttons under the user's cursor.
-    $("sim-clock").textContent = hhmm(sim.now);
-    $("sim-rel").textContent = relLabel(sim.t);
-    ["sim-step", "sim-play", "sim-run"].forEach((id) => ($(id).disabled = sim.done));
-    $("sim-play").textContent = playing ? "❚❚ Pause" : "▶ Play";
-    if (sim.done) stopPlay();
-    return;
-  }
+  const el = $("t-access");
+  el.hidden = !(v.trip.mobility === "assisted" && acc);
+  if (el.hidden) return;
   el.innerHTML = `
-    <div class="controls">
-      <h2>Fog controls <span class="muted small">simulated feed</span></h2>
-      <div class="clock" id="sim-clock">${hhmm(sim.now)}</div>
-      <div class="muted small" id="sim-rel">${relLabel(sim.t)}</div>
-      <div class="btn-row">
-        <button id="sim-step" ${sim.done ? "disabled" : ""}>+10 min</button>
-        <button id="sim-play" ${sim.done ? "disabled" : ""}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
-        <button id="sim-run" ${sim.done ? "disabled" : ""}>⏭ To the end</button>
-      </div>
-      <div class="row2">
-        <label>Scenario
-          <select id="sim-scenario">${state.catalog.scenarios.map((s) =>
-            `<option value="${esc(s.key)}" ${s.key === scen.key ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select>
-        </label>
-        <label>Speed
-          <select id="sim-speed"><option value="1500">Slow</option><option value="800" selected>Normal</option><option value="300">Fast</option></select>
-        </label>
-      </div>
-      <button id="sim-reset">↺ Restart with this scenario</button>
-      <p class="muted small">${esc(scen.description || "")}</p>
-    </div>`;
-  $("sim-step").addEventListener("click", () => simAction({ action: "step" }));
-  $("sim-run").addEventListener("click", () => { stopPlay(); simAction({ action: "run" }); });
-  $("sim-play").addEventListener("click", togglePlay);
-  $("sim-speed").addEventListener("change", () => { if (state.playTimer) { stopPlay(); togglePlay(); } });
-  $("sim-reset").addEventListener("click", () => {
-    stopPlay();
-    simAction({ action: "reset", scenario: $("sim-scenario").value }, true);
-  });
-}
-
-function relLabel(t) {
-  if (t == null) return "";
-  if (t === 0) return "first train due now";
-  return t < 0 ? `${-t} min before first train is due` : `${t} min after first train was due`;
-}
-
-async function simAction(body, rebuild = false) {
-  const id = state.tripId;
-  try {
-    const view = await api(`/trips/${id}/sim`, { method: "POST", body });
-    if (state.tripId !== id) return;
-    if (rebuild) state.tripId = null; // force the controls to re-render
-    showTrip(view);
-    refreshList();
-    return view;
-  } catch (err) {
-    stopPlay();
-    alert(err.message);
-  }
-}
-
-function togglePlay() {
-  if (state.playTimer) { stopPlay(); renderControls(state.view, false); return; }
-  const tick = async () => {
-    const v = await simAction({ action: "step" });
-    if (!v || v.sim.done) stopPlay();
-  };
-  state.playTimer = setInterval(tick, Number($("sim-speed").value));
-  renderControls(state.view, false);
-  tick();
-}
-
-function stopPlay() {
-  clearInterval(state.playTimer);
-  state.playTimer = null;
-  const b = $("sim-play");
-  if (b) b.textContent = "▶ Play";
-}
-
-async function tripAction(path, body) {
-  try {
-    const view = await api(`/trips/${state.tripId}/${path}`, { method: "POST", body });
-    showTrip(view);
-    refreshList();
-  } catch (err) {
-    alert(err.message);
-  }
-}
-
-function shareUrl(token) {
-  return new URL(`share.html#${token}`, location.href).href;
-}
-
-async function onHeroClick(e) {
-  if (e.target.id === "share-on") return tripAction("share", {});
-  if (e.target.id === "share-off") {
-    await api(`/trips/${state.tripId}/share`, { method: "DELETE" });
-    return openTrip(state.tripId);
-  }
-  if (e.target.id === "share-copy") {
-    const url = $("share-url").value;
-    try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied ✓"; } catch (_) { $("share-url").select(); }
-    return;
-  }
-  if (e.target.id !== "made-it") return;
-  const min = $("made-it-min").value;
-  tripAction("made-it", { transfer_min: min ? Number(min) : null });
-}
-
-function onHeroChange(e) {
-  if (e.target.id === "sleep-toggle") tripAction("settings", { sleep: e.target.checked });
-}
-
-function onSwitchClick(e) {
-  const btn = e.target.closest("[data-switch]");
-  if (!btn) return;
-  const [train_no, date] = btn.dataset.switch.split("|");
-  tripAction("switch", { train_no, date });
+    <div class="card-head"><h2>${icon("access")}${esc(L("access_title", stationName(st.code)))}</h2>
+      <span class="muted small">${esc(state.lang === "hi" ? acc.note_hi : acc.note_en)}</span></div>
+    <div class="card-body"><ul class="why-list">${(acc[state.lang] || acc.en).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`;
 }
 
 function renderWhy(v) {
   const s = v.latest;
-  $("why-asof").textContent = s ? `as of ${hhmm(s.at)}${v.trip.mode === "demo" ? " (simulated time)" : ""}` : "";
-  $("why").innerHTML = s ? s.explanation.map((l) => `<li>${esc(l)}</li>`).join("") : "";
-  if (s && s.fog && s.fog.source.startsWith("Open-Meteo")) {
-    $("why").innerHTML += `<li class="muted small">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</li>`;
+  $("t-why").hidden = !s;
+  if (!s) return;
+  $("t-why").innerHTML = `
+    <div class="card-head"><h2>${icon("info")}${esc(L("why_title"))}</h2>
+      <span class="muted small">${esc(L("as_of", hhmm(s.at)))}${v.trip.mode === "demo" ? ` · ${esc(L("sim_time"))}` : ""}</span></div>
+    <div class="card-body">
+      <ul class="why-list">${s.explanation.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      ${s.fog && s.fog.source.startsWith("Open-Meteo") ? `<p class="attribution">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</p>` : ""}
+      ${v.trip.source === "railradar" ? `<p class="attribution">${esc(L("real_note"))}</p>` : ""}
+    </div>`;
+}
+
+function renderDetails(v, full) {
+  const tabs = [["chart", "chart", L("tab_chart")], ["decisions", "list", L("tab_decisions")], ["updates", "train", L("tab_updates")], ["learned", "learn", L("tab_learned")]];
+  const el = $("t-details");
+  if (full || !el.querySelector(".tabs")) {
+    el.innerHTML = `
+      <div class="tabs" role="tablist">${tabs.map(([k, , label]) =>
+        `<button role="tab" aria-selected="${state.tab === k}" data-action="tab" data-value="${k}">${esc(label)}</button>`).join("")}</div>
+      <div class="tab-panel" id="tab-panel"></div>`;
   }
-  const alts = (s && s.alternatives) || [];
-  $("alternatives").innerHTML = alts.length ? `
-    <div class="alts">
-      <h3>${L("alts_title", esc(alts[0].to_code))}</h3>
-      <table class="table">
-        <thead><tr><th>${L("th_train")}</th><th>${L("th_departs")}</th><th>${L("reach", esc(alts[0].to_code))}</th><th>${L("th_buffer")}</th><th>${L("th_risk")}</th><th></th></tr></thead>
-        <tbody>${alts.map((a) => `<tr>
-          <td><strong>${esc(a.train_no)}</strong> ${esc(a.train_name)}</td>
-          <td>${hhmm(a.sched_dep)}${a.dep_platform ? ` <span class="chip">pf ${esc(a.dep_platform)}</span>` : ""}</td>
-          <td>${hhmm(a.sched_arr)} <span class="muted small">(+${a.later_by_min} ${L("min")})</span></td><td>${a.buffer_min} ${L("min")}</td><td>${pct(a.p_miss)}%</td>
-          <td>${v.trip.made_it ? "" : `<button class="small" data-switch="${esc(a.train_no)}|${esc(a.date)}">${L("switch")}</button>`}</td></tr>`).join("")}</tbody>
-      </table>
-    </div>` : "";
+  const panel = $("tab-panel");
+  if (state.tab === "chart") { panel.innerHTML = `<div class="chart-wrap" id="chart"></div>`; renderChart(v); }
+  if (state.tab === "decisions") panel.innerHTML = timelineHtml(v);
+  if (state.tab === "updates") panel.innerHTML = updatesHtml(v);
+  if (state.tab === "learned") panel.innerHTML = learnedHtml(v);
 }
 
-function renderTimeline(v) {
+function timelineHtml(v) {
   const rows = [...v.history].reverse();
-  $("timeline").innerHTML = rows.length ? rows.map((h) => `
+  return `<ol class="timeline">${rows.length ? rows.map((h) => `
     <li class="${h.alert_kind ? "tl-alert" : h.held ? "tl-held" : ""}">
-      <span class="tl-time">${hhmm(h.at)}</span>
-      ${badge(h.state)}
-      <span class="tl-text">${esc(h.decision || "")}</span>
-    </li>`).join("") : `<li class="muted">No checks yet.</li>`;
+      <span class="tl-time">${hhmm(h.at)}</span>${badge(h.state)}<span class="tl-text">${esc(h.decision || "")}</span>
+    </li>`).join("") : `<li class="muted">No checks yet.</li>`}</ol>`;
 }
 
-function renderUpdates(v) {
+function updatesHtml(v) {
   const now = v.latest ? v.latest.at : null;
   const rows = [...v.observations].reverse();
-  $("updates").innerHTML = rows.length ? `
+  if (!rows.length) return `<p class="muted">No running-status reports yet.</p>`;
+  return `<div class="table-scroll"><table class="table">
     <thead><tr><th>Reported</th><th>Delay</th><th>Source</th><th></th></tr></thead>
     <tbody>${rows.map((o, i) => {
       const age = now ? minsBetween(o.reported_at, now) : 0;
@@ -610,38 +804,100 @@ function renderUpdates(v) {
         <td><strong>${o.arrived ? "arrived " : ""}+${Math.round(o.delay_min)} min</strong></td>
         <td>${esc(o.source)}</td>
         <td>${clash ? `<span class="chip warn">disagrees with previous</span>` : ""}</td></tr>`;
-    }).join("")}</tbody>` : `<tbody><tr><td class="muted">No running-status reports yet.</td></tr></tbody>`;
+    }).join("")}</tbody></table></div>
+    <p class="muted small" style="margin-top:12px">Older updates fade. Reports that disagree are flagged and the alert waits until two agree.</p>`;
 }
 
-function renderLearned(v) {
-  const L = v.learned;
-  if (!L) return;
-  $("learned-scope").textContent = L.scope === "demo" ? "from demo trips only (kept apart from live data)" : "from live trips";
-  const tr = L.transfer;
+function learnedHtml(v) {
+  const Ln = v.learned;
+  if (!Ln) return "";
+  const tr = Ln.transfer;
   const transfer = tr
-    ? `<p>Changing trains at <strong>${esc(tr.station)}</strong>: travellers reported <strong>${tr.mean_min} min</strong> on average (${tr.reports} report${tr.reports === 1 ? "" : "s"}, light-bag minutes). Fog Mode blends this with the timetable's typical change time.</p>`
-    : `<p class="muted">No change times reported at ${esc(v.trip.legs[0].to_code)} yet. Tap "I made my connection" and say how long the change took: the next traveller gets a better estimate.</p>`;
-  const rows = L.sources.map((s) => `<tr><td>${esc(s.source)}</td><td>${s.right} of ${s.reports}</td><td>${Math.round(s.trust * 100)}%</td></tr>`).join("");
+    ? `<p>Changing trains at <strong>${esc(stationName(tr.station))}</strong>: travellers reported <strong>${tr.mean_min} min</strong> on average (${tr.reports} report${tr.reports === 1 ? "" : "s"}). Fog Mode blends this with the timetable's typical change time.</p>`
+    : `<p class="muted">No change times reported at ${esc(stationName(v.trip.legs[0].to_code))} yet. Tap "I made my connection" and say how long the change took: the next traveller gets a better estimate.</p>`;
+  const rows = Ln.sources.map((s) => `<tr><td>${esc(s.source)}</td><td>${s.right} of ${s.reports}</td><td>${Math.round(s.trust * 100)}%</td></tr>`).join("");
   const sources = rows
-    ? `<table class="table"><thead><tr><th>Source</th><th>Right when the train arrived</th><th>Trust</th></tr></thead><tbody>${rows}</tbody></table>
-       <p class="muted small">When two reports disagree, Fog Mode leans towards the source that has been right more often. A report counts as right if it was within 10 min of the real delay, plus 1 min for every 10 min it was made before arrival.</p>`
-    : `<p class="muted">No arrivals scored yet. Each time a train arrives, every report made about it in the last 3 hours is checked against the real delay.</p>`;
-  $("learned").innerHTML = transfer + sources;
+    ? `<div class="table-scroll" style="margin-top:16px"><table class="table"><thead><tr><th>Source</th><th>Right when the train arrived</th><th>Trust</th></tr></thead><tbody>${rows}</tbody></table></div>
+       <p class="muted small" style="margin-top:12px">When reports disagree, Fog Mode leans towards the source that has been right more often.</p>`
+    : `<p class="muted" style="margin-top:12px">No arrivals scored yet. When a train arrives, every report about it from the last 3 hours is checked against the real delay.</p>`;
+  return `<p class="muted small" style="margin-bottom:12px">${Ln.scope === "demo" ? "From demo trips only (kept apart from live data)." : "From live trips."}</p>${transfer}${sources}`;
 }
 
-function renderInbox(v) {
-  const contact = v.trip.contact;
-  $("inbox-note").textContent = contact
-    ? `Delivered to ${contact}. Locally they appear here; in the cloud they go out by email/SMS.`
-    : "No contact given: alerts appear here only.";
+function relLabel(t) {
+  if (t == null) return "";
+  if (t === 0) return L("rel_now");
+  return t < 0 ? L("rel_before", -t) : L("rel_after", t);
+}
+
+function renderControl(v, full) {
+  const el = $("t-control");
+  if (v.trip.mode === "live") {
+    const l1 = v.trip.legs[0];
+    el.className = "card";
+    if (!full && el.querySelector("form")) return;
+    el.innerHTML = `
+      <div class="card-head"><h2>${icon("live")}${esc(L("live_title"))}</h2></div>
+      <form class="card-body stack" data-form="report">
+        <p class="muted small">${esc(L("live_d"))}</p>
+        <div class="grid-2">
+          <label class="field"><span>${esc(L("r_delay"))}</span><input class="input" type="number" name="delay" min="-30" max="1440" required></label>
+          <label class="field"><span>${esc(L("r_source"))}</span><select class="select" name="source"><option>manual report</option><option>station board</option><option>crowd report</option></select></label>
+        </div>
+        <label class="switch"><input type="checkbox" name="arrived"><span class="switch-text"><strong>${esc(L("r_arrived", stationName(l1.to_code)))}</strong></span></label>
+        <button type="submit" class="btn btn-primary btn-block">${esc(L("r_submit"))}</button>
+      </form>`;
+    return;
+  }
+  const sim = v.sim || {};
+  const playing = !!state.playTimer;
+  const span = sim.start_t != null ? Math.max(1, Math.abs(sim.start_t) + 120) : 1;
+  const prog = sim.done ? 100 : Math.min(100, Math.max(0, ((sim.t - sim.start_t) / span) * 100));
+  if (!full && $("sim-clock")) {
+    $("sim-clock").textContent = hhmm(sim.now);
+    $("sim-rel").textContent = relLabel(sim.t);
+    $("sim-prog").style.width = `${prog}%`;
+    ["sim-step", "sim-play", "sim-run"].forEach((id) => { $(id).disabled = !!sim.done; });
+    $("sim-play").innerHTML = playing ? `${icon("pause")}${esc(L("pause"))}` : `${icon("play")}${esc(L("play"))}`;
+    if (sim.done) stopPlay();
+    return;
+  }
+  el.className = "card demo-card";
+  const scen = v.scenario || {};
+  el.innerHTML = `
+    <div class="card-head"><h2>${icon("sparkles")}${esc(L("demo_title"))}</h2><span class="chip accent">${esc(L("demo_badge"))}</span></div>
+    <div class="card-body stack">
+      <div><div class="clock" id="sim-clock">${hhmm(sim.now)}</div><div class="clock-sub" id="sim-rel">${esc(relLabel(sim.t))}</div>
+        <div class="progress"><span id="sim-prog" style="width:${prog}%"></span></div></div>
+      <div class="btn-row">
+        <button class="btn btn-sm" id="sim-step" data-action="sim-step" ${sim.done ? "disabled" : ""}>${esc(L("step10"))}</button>
+        <button class="btn btn-sm btn-primary" id="sim-play" data-action="sim-play" ${sim.done ? "disabled" : ""}>${playing ? `${icon("pause")}${esc(L("pause"))}` : `${icon("play")}${esc(L("play"))}`}</button>
+        <button class="btn btn-sm" id="sim-run" data-action="sim-run" ${sim.done ? "disabled" : ""}>${icon("skip")}${esc(L("to_end"))}</button>
+      </div>
+      <div class="grid-2">
+        <label class="field"><span>${esc(L("scenario"))}</span><select class="select" id="sim-scenario">${state.catalog.scenarios.map((s) =>
+          `<option value="${esc(s.key)}" ${s.key === scen.key ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>${esc(L("speed"))}</span><select class="select" id="sim-speed">
+          <option value="1500">${esc(L("slow"))}</option><option value="800" selected>${esc(L("normal"))}</option><option value="300">${esc(L("fast"))}</option></select></label>
+      </div>
+      <button class="btn btn-sm" data-action="sim-reset">${icon("reset")}${esc(L("restart"))}</button>
+      <p class="muted small">${esc(scen.description || "")}</p>
+    </div>`;
+}
+
+function renderMessages(v) {
   const msgs = [...v.inbox].reverse();
-  $("inbox").innerHTML = msgs.length ? msgs.map((m, i) => `
-    <div class="msg st-${esc(KIND_STATE[m.kind] || "")}">
-      <div class="subj">${esc(m.subject)}</div>
-      <div class="meta">${esc(m.kind)} · trip time ${hhmm(alertTime(v, m))}</div>
-      ${m.sms ? `<div class="sms" title="What a phone number receives">📱 ${esc(m.sms)} <span class="muted small">(${m.sms.length}/160)</span></div>` : ""}
-      <details ${i === 0 ? "open" : ""}><summary>Full message (email / app)</summary><pre>${esc(m.message)}</pre></details>
-    </div>`).join("") : `<p class="muted">Nothing sent. Fog Mode stays quiet unless your connection is really at risk.</p>`;
+  $("t-messages").innerHTML = `
+    <div class="card-head"><h2>${icon("bell")}${esc(L("messages"))}</h2>${msgs.length ? `<span class="chip">${msgs.length}</span>` : ""}</div>
+    <div class="card-body">
+      <p class="muted small" style="margin-bottom:12px">${esc(v.trip.contact ? L("sent_to", v.trip.contact) : L("in_app"))}</p>
+      ${msgs.length ? `<div class="msgs">${msgs.map((m, i) => `
+        <div class="msg">
+          <div class="msg-top">${badge(KIND_STATE[m.kind] || "WATCH")}<span class="meta">${hhmm(alertTime(v, m))}</span></div>
+          <div class="subj">${esc(m.subject)}</div>
+          ${m.sms ? `<div class="sms" title="What a phone number receives">${esc(m.sms)}</div>` : ""}
+          <details ${i === 0 ? "open" : ""}><summary>${esc(L("full_msg"))}</summary><pre>${esc(m.message)}</pre></details>
+        </div>`).join("")}</div>` : `<p class="muted small">${esc(L("messages_none"))}</p>`}
+    </div>`;
 }
 
 function alertTime(v, m) {
@@ -653,10 +909,153 @@ function alertTime(v, m) {
   return a ? a.at : m.sent_at;
 }
 
-// ---- chart: P(miss) over time --------------------------------------------------------------------
+function renderSettings(v) {
+  const t = v.trip;
+  const url = t.share_token ? new URL(`share.html#${t.share_token}`, location.href).href : "";
+  $("t-settings").innerHTML = `
+    <div class="card-head"><h2>${esc(L("settings"))}</h2></div>
+    <div class="card-body stack">
+      <label class="switch"><input type="checkbox" id="set-sleep" ${t.sleep ? "checked" : ""}>
+        <span class="switch-text"><strong>${esc(L("sleep"))}</strong><span>${esc(t.sleep && v.wake_at ? L("wake", hhmm(v.wake_at)) : L("sleep_d"))}</span></span></label>
+      <label class="switch"><input type="checkbox" id="set-share" ${t.share_token ? "checked" : ""}>
+        <span class="switch-text"><strong>${esc(L("share"))}</strong><span>${esc(L("share_d"))}</span></span></label>
+      ${t.share_token ? `<div class="share-box"><input class="input" type="text" readonly value="${esc(url)}" id="share-url" aria-label="${esc(L("share"))}">
+        <button class="btn btn-sm" data-action="share-copy">${icon("copy")}${esc(L("copy"))}</button></div>` : ""}
+      <button class="btn btn-ghost btn-sm btn-danger" data-action="stop" style="align-self:flex-start">${icon("trash")}${esc(L("stop"))}</button>
+    </div>`;
+}
+
+// ---- trip actions ----------------------------------------------------------------------------------
+
+async function tripAction(path, body, okMsg) {
+  try {
+    state.view = await api(`/trips/${state.tripId}/${path}`, { method: "POST", body });
+    renderTrip(state.view, true);
+    if (okMsg) toast(okMsg);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function simAction(body, rebuild = false) {
+  const id = state.tripId;
+  try {
+    const view = await api(`/trips/${id}/sim`, { method: "POST", body });
+    if (state.tripId !== id) return null;
+    state.view = view;
+    renderTrip(view, rebuild);
+    return view;
+  } catch (err) {
+    stopPlay();
+    toast(err.message, "error");
+    return null;
+  }
+}
+
+function togglePlay() {
+  if (state.playTimer) { stopPlay(); renderControl(state.view, false); return; }
+  const tick = async () => {
+    const v = await simAction({ action: "step" });
+    if (!v || v.sim.done) { stopPlay(); if (state.view) renderControl(state.view, false); }
+  };
+  state.playTimer = setInterval(tick, Number(($("sim-speed") || {}).value || 800));
+  renderControl(state.view, false);
+  tick();
+}
+
+function stopPlay() {
+  clearInterval(state.playTimer);
+  state.playTimer = null;
+}
+
+// ---- events ----------------------------------------------------------------------------------------
+
+async function onClick(e) {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const a = el.dataset.action, val = el.dataset.value;
+  const w = state.wiz;
+  switch (a) {
+    case "open": location.hash = `#/trip/${el.dataset.id}`; break;
+    case "wiz-mode": w.mode = val; if (val === "demo") w.real = false; renderWizard(null); break;
+    case "wiz-corridor": w.corridor = Number(val); renderWizard(null); break;
+    case "wiz-leg1": w.leg1 = val; w.error = ""; await wizLoadConns(null); break;
+    case "wiz-leg2": w.leg2 = val; w.error = ""; renderWizard(null); break;
+    case "wiz-mob": w.mobility = val; renderWizard(null); break;
+    case "wiz-scen": w.scenario = val; renderWizard(null); break;
+    case "wiz-back": w.step -= 1; w.error = ""; renderWizard(null); break;
+    case "tab": state.tab = val; renderDetails(state.view, true); break;
+    case "switch": { const [train_no, date] = val.split("|"); await tripAction("switch", { train_no, date }, L("t_switched")); break; }
+    case "share-copy": {
+      const url = $("share-url").value;
+      try { await navigator.clipboard.writeText(url); toast(L("copied")); } catch (_) { $("share-url").select(); }
+      break;
+    }
+    case "stop":
+      if (!confirm(L("stop_confirm"))) return;
+      stopTimers();
+      await api(`/trips/${state.tripId}`, { method: "DELETE" });
+      toast(L("t_stopped"));
+      location.hash = "#/";
+      break;
+    case "sim-step": await simAction({ action: "step" }); break;
+    case "sim-play": togglePlay(); break;
+    case "sim-run": stopPlay(); await simAction({ action: "run" }); break;
+    case "sim-reset": stopPlay(); await simAction({ action: "reset", scenario: $("sim-scenario").value }, true); break;
+    default: break;
+  }
+}
+
+async function onChange(e) {
+  const t = e.target;
+  const w = state.wiz;
+  if (t.id === "w-real") { w.real = t.checked; renderWizard(null); return; }
+  if (t.id === "w-sleep") { w.sleep = t.checked; return; }
+  if (t.dataset.wiz === "date") { w.date = t.value; return; }
+  if (t.id === "set-sleep") { await tripAction("settings", { sleep: t.checked }); return; }
+  if (t.id === "set-share") {
+    if (t.checked) { await tripAction("share", {}); return; }
+    try { await api(`/trips/${state.tripId}/share`, { method: "DELETE" }); } catch (err) { toast(err.message, "error"); }
+    state.view = await api(`/trips/${state.tripId}`);
+    renderTrip(state.view, true);
+    return;
+  }
+  if (t.id === "sim-speed" && state.playTimer) { stopPlay(); togglePlay(); }
+}
+
+function onInput(e) {
+  const k = e.target.dataset.wiz;
+  if (k && state.wiz && k !== "date") state.wiz[k] = e.target.value;
+}
+
+async function onSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  if (f.id === "wiz-form") return wizNext();
+  if (f.dataset.form === "made-it") {
+    const min = f.elements.minutes.value;
+    return tripAction("made-it", { transfer_min: min ? Number(min) : null }, L("t_made_it"));
+  }
+  if (f.dataset.form === "report") {
+    const l1 = state.view.trip.legs[0];
+    try {
+      await api("/status", { method: "POST", body: {
+        train_no: l1.train_no, date: l1.date, delay_min: Number(f.elements.delay.value),
+        source: f.elements.source.value, arrived: f.elements.arrived.checked, station: f.elements.arrived.checked ? l1.to_code : null,
+      } });
+      toast(L("t_report"));
+      state.view = await api(`/trips/${state.tripId}`);
+      renderTrip(state.view, true);
+    } catch (err) { toast(err.message, "error"); }
+  }
+  return undefined;
+}
+
+// ---- chart: chance of missing over time -----------------------------------------------------------
 
 function renderChart(v) {
   const el = $("chart");
+  if (!el) return;
   const pts = v.history;
   if (pts.length < 2) { el.innerHTML = `<p class="muted">The chart appears after a couple of checks.</p>`; return; }
   const W = Math.max(320, el.clientWidth || 700), H = 240;
@@ -665,19 +1064,16 @@ function renderChart(v) {
   const span = Math.max(60 * 60000, t1 - t0);
   const x = (iso) => m.l + ((new Date(iso) - t0) / span) * (W - m.l - m.r);
   const y = (p) => m.t + (1 - p) * (H - m.t - m.b);
-
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const xTicks = [];
   const step = span > 6 * 3600000 ? 60 : 30;
   const start = new Date(t0); start.setSeconds(0, 0);
   start.setMinutes(Math.ceil(start.getMinutes() / step) * step);
   for (let t = +start; t <= +t0 + span; t += step * 60000) xTicks.push(t);
-
   const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.p_miss).toFixed(1)}`).join("");
   const area = `${line}L${x(pts[pts.length - 1].at).toFixed(1)},${y(0)}L${x(pts[0].at).toFixed(1)},${y(0)}Z`;
   const refs = [[0.35, "Watch 35%"], [0.6, "At risk 60%"], [0.9, "Likely 90%"]];
   const alerts = pts.filter((p) => p.alert_kind);
-
   el.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chance of missing the connection over time">
       <g class="grid">${yTicks.map((t) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>`).join("")}</g>
@@ -695,10 +1091,8 @@ function renderChart(v) {
       <circle class="hover-dot" id="hover-dot" r="4.5" visibility="hidden"/>
       <rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
     </svg>`;
-
   const svg = el.querySelector("svg");
   const tip = $("tooltip");
-  const hit = $("hit");
   const move = (ev) => {
     const r = svg.getBoundingClientRect();
     const px = ((ev.clientX - r.left) / r.width) * W;
@@ -709,10 +1103,10 @@ function renderChart(v) {
     $("hover-dot").setAttribute("cx", cx); $("hover-dot").setAttribute("cy", cy); $("hover-dot").setAttribute("visibility", "visible");
     tip.hidden = false;
     tip.innerHTML = `<div>${hhmm(best.at)} · ${badge(best.state)}</div>
-      <div>Chance of missing <strong>${pct(best.p_miss)}%</strong></div>
-      <div>Est. delay <strong>${Math.round(best.delay_est_min)} min</strong> · buffer ${Math.round(best.slack_min)} min</div>
+      <div>${esc(L("chance_missing"))} <strong>${pct(best.p_miss)}%</strong></div>
+      <div>Est. delay <strong>${Math.round(best.delay_est_min)} min</strong> · spare ${Math.round(best.slack_min)} min</div>
       <div class="muted">${best.confident ? "fresh data" : "patchy data"}${best.alert_kind ? ` · alert sent: ${esc(best.alert_kind)}` : ""}</div>`;
-    tip.style.left = `${Math.min(window.innerWidth - 240, ev.clientX + 14)}px`;
+    tip.style.left = `${Math.min(window.innerWidth - 250, ev.clientX + 14)}px`;
     tip.style.top = `${ev.clientY + 14}px`;
   };
   const leave = () => {
@@ -720,17 +1114,15 @@ function renderChart(v) {
     $("cross").setAttribute("visibility", "hidden");
     $("hover-dot").setAttribute("visibility", "hidden");
   };
-  hit.addEventListener("mousemove", move);
-  hit.addEventListener("mouseleave", leave);
+  $("hit").addEventListener("mousemove", move);
+  $("hit").addEventListener("mouseleave", leave);
 }
 
 function istLabel(ms) {
   // Times are shown in IST regardless of the viewer's time zone.
-  const d = new Date(ms + 330 * 60000);
-  return d.toISOString().slice(11, 16);
+  return new Date(ms + 330 * 60000).toISOString().slice(11, 16);
 }
 
-window.addEventListener("resize", () => { if (state.view) renderChart(state.view); });
 init().catch((err) => {
-  document.body.insertAdjacentHTML("afterbegin", `<p class="form-error" style="padding:1rem">Could not reach the Fog Mode API: ${esc(err.message)}</p>`);
+  $("view").innerHTML = `<div class="card empty-state"><h2>Could not reach Fog Mode</h2><p>${esc(err.message)}</p></div>`;
 });

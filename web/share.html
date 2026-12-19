@@ -7,25 +7,27 @@
   <meta name="referrer" content="no-referrer">
   <title>Fog Mode: shared journey</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#101828">
-  <link rel="icon" href="icon-192.png">
+  <meta name="theme-color" content="#0f1b2d">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">≋</span>
-      <div>
-        <h1>Someone shared their journey with you</h1>
-        <p class="tagline">Fog Mode is watching their train connection. This page updates by itself.</p>
-        <p class="offline-banner" id="offline-banner" role="status" hidden></p>
-      </div>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html#/about"><img class="brand-mark" src="logo.svg" alt=""> Fog Mode</a>
+      <div class="appbar-end"><span class="chip"><svg class="icon" aria-hidden="true"><use href="icons.svg#users"/></svg>Shared journey</span></div>
     </div>
+    <div class="offline-banner" id="offline-banner" role="status" hidden></div>
   </header>
-  <main class="page share-page">
-    <section class="card" id="share-status"><p class="muted">Loading…</p></section>
-    <section class="card" id="share-why" hidden>
-      <h2>Why</h2>
+  <main class="view share-page">
+    <div class="page-intro">
+      <h1>Someone shared their journey with you</h1>
+      <p>Fog Mode is watching their train connection. This page updates by itself.</p>
+    </div>
+    <section class="card card-pad" id="share-status"><div class="skeleton" style="height:120px"></div></section>
+    <section class="card card-pad" id="share-why" hidden>
+      <h2 style="margin-bottom:12px">Why</h2>
       <ul class="why" id="share-lines"></ul>
     </section>
     <p class="muted small">Read-only link. It shows the journey and the risk, never the traveller's phone number or messages. The traveller can turn it off at any time.</p>

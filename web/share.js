@@ -6,6 +6,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hhmm = (iso) => (iso ? iso.slice(11, 16) : "–");
 const LABEL = { ON_TRACK: "On track", WATCH: "Watching a delay", AT_RISK: "Connection at risk", LIKELY_MISSED: "Probably missing the connection", MISSED: "Connection missed", CONNECTED: "Connection made" };
+const ICON = { ON_TRACK: "check-circle", WATCH: "eye", AT_RISK: "alert", LIKELY_MISSED: "x-circle", MISSED: "x-circle", CONNECTED: "check-circle" };
+const icon = (n) => `<svg class="icon" aria-hidden="true"><use href="icons.svg#${n}"/></svg>`;
 const token = location.hash.slice(1);
 
 async function load() {
@@ -35,8 +37,8 @@ function render(d) {
     : d.state === "MISSED" && alt ? alt.sched_arr : s.destination_eta || l2.sched_arr;
   $("share-status").innerHTML = `
     <div class="share-head">
-      <span class="badge st-${esc(d.state)}"><span class="dot"></span>${esc(LABEL[d.state] || d.state)}</span>
-      ${d.mode === "demo" ? `<span class="chip">demo trip (simulated)</span>` : ""}
+      <span class="badge st-${esc(d.state)}">${icon(ICON[d.state] || "info")}${esc(LABEL[d.state] || d.state)}</span>
+      ${d.mode === "demo" ? `<span class="chip">${icon("sparkles")}Demo trip (simulated)</span>` : ""}
     </div>
     <p class="share-big">Expected at <strong>${esc(d.stations[l2.to_code] || l2.to_code)}</strong> around <strong>${hhmm(arrive)}</strong>${d.state === "MISSED" && alt ? ` on train ${esc(alt.train_no)}` : ""}</p>
     <div class="facts">
