@@ -11,7 +11,43 @@ Built for **WeMakeDevs Winter Hacks** (AWS Builder Center) on the *Fog Mode* pro
 
 > **Sample data.** The trains and timetables in this repo are invented for the demo. They are not real
 > Indian Railways schedules. Live train-status reports come from a simulator (demo mode) or from
-> `POST /api/status` (live mode: a feed adapter or a manual / crowd report).
+> `POST /api/status` (live mode: a feed adapter or a manual / crowd report). Real trains are optional:
+> see [Real trains](#real-trains-optional) below.
+
+## Does it work? Measured on 400 simulated fog nights
+
+The same patchy reports, two ways of deciding when to alert. "Naive" is the obvious rule: alert when the
+reported delay eats the buffer. Run `python -m fogmode.evaluation`, or open **How it compares** in the app.
+
+| | Naive alerter | Fog Mode |
+|---|---|---|
+| Missed connections warned in time | 95.0% | **99.3%** |
+| False alarms (warned, then made it) | 21.5% | **16.9%** |
+| Messages per trip | 1.27 | **0.95** |
+| Alert flip-flops per trip | 0.46 | **0.08** |
+
+When Fog Mode says 30%, about 30% of those connections are missed: Brier score 0.092 over 10,820
+predictions, 60% better than always guessing the average. The nights are simulated (drifting fog delays,
+sudden stops, blackouts, wrong crowd reports), not observed journeys.
+
+## Features
+
+| | Feature | What it does |
+|---|---|---|
+| 1 | **Alert scoreboard** | Fog Mode vs a naive alerter on the demo scenarios and 400 random nights |
+| 2 | **Calibration** | Checks the percentages are honest: predicted vs observed, Brier score |
+| 3 | **Fog forecast** | Reads visibility near the change station from Open-Meteo (free, no key). Dense fog means delays tend to keep growing |
+| 4 | **Sleep mode** | No messages before 90 min ahead of the connection unless it's urgent; one wake-up summary |
+| 5 | **Actionable alerts** | Each alert lists the next trains; one tap switches to the backup connection |
+| 6 | **Real trains (optional)** | Schedules and running status from RailRadar, off until you add a key |
+| 7 | **Learned change times** | "I made it, the change took 12 min" reports teach each station's real platform-change time |
+| 8 | **Source trust** | Learns which report sources turned out right, and weights them when they disagree |
+| 9 | **SMS-length alerts, offline app** | Every alert has a 160-character version; the app installs and works offline with the last known state |
+| 10 | **Family share link** | A read-only page with the journey and the risk, never your contact details; revocable |
+| 11 | **Decision timeline** | Chart of the miss chance over the night, with alert thresholds and every alert marked |
+| 12 | **Hindi** | Whole app, alerts and SMS in Hindi or English |
+| 13 | **Assisted travel** | Earlier alerts, more change time, and station access notes (lifts, ramps, Rail Madad 139) |
+| 14 | **Cost per journey** | Counts every AWS operation one journey needs, priced from list prices: an estimate |
 
 ---
 
@@ -103,6 +139,21 @@ Local data is stored in `.fogmode/local-db.json`. Delete that file to start fres
 **Live mode** uses the real clock. A background ticker checks live trips every 60 s (`FOGMODE_TICK_SECONDS`).
 Running status for a live trip arrives through `POST /api/status`, or through the report form on the trip page.
 
+### Real trains (optional)
+
+Fog Mode can use real schedules and running status from [RailRadar](https://railradar.in), a free
+third-party API. Its data is crowdsourced and **unofficial**; the app labels it that way.
+
+1. Sign up at RailRadar and get a free API key.
+2. Copy `.env.example` to `.env` and set `RAILRADAR_API_KEY=...`. `.env` is git-ignored: never commit the key.
+3. Restart the dev server. In **Live** mode, tick **Real trains** and enter station codes (e.g. NDLS, LKO, GKP).
+
+The free tier allows 450 requests a month. Fog Mode caches schedules for 7 days and running status for
+10 minutes, and polls a watched train every 15 minutes only while the trip is underway. The form shows the
+requests left this month. Set `FOGMODE_RAILRADAR=off` to switch it off.
+
+Other optional settings: `FOGMODE_WEATHER=off` skips the Open-Meteo forecast (offline demos).
+
 ---
 
 ## Architecture
@@ -160,35 +211,54 @@ Demo trips use a private feed key (`…#SIM#<trip id>`), so simulated reports ne
 | GET / DELETE | `/api/trips/{id}` | full view (risk, explanation, alternatives, history, updates, alerts) / stop watching |
 | POST | `/api/trips/{id}/sim` | demo controls: `{"action": "step" \| "run" \| "reset", "steps", "scenario"}` |
 | POST | `/api/status` | running-status report: `{"train_no", "date", "delay_min", "source", "arrived"}` |
+| POST | `/api/trips/{id}/settings` | sleep mode, language |
+| POST | `/api/trips/{id}/switch` | move to a backup connection |
+| POST | `/api/trips/{id}/made-it` | "I made it", with how long the change took |
+| POST / DELETE | `/api/trips/{id}/share` | create / revoke the family link |
+| GET | `/api/share/{token}` | the read-only family view |
+| GET | `/api/scoreboard` | Fog Mode vs naive, calibration, forecast effect |
+| GET | `/api/cost` | estimated AWS cost of one journey |
+| GET | `/api/railradar` | real trains on or off, requests left this month |
+
+`/api/trains` and `/api/connections` take `&source=railradar` for real trains.
 
 ## Project layout
 
 ```
 src/fogmode/
   engine/            core.py (estimates), states.py (alert state machine), evaluate.py (explain + alternatives)
-  handlers/          api, risk_evaluator, notifier, feed_simulator   (Lambda-shaped)
+  handlers/          api, risk_evaluator, notifier, feed_simulator, feed_poller   (Lambda-shaped)
   adapters/local.py  local table, event bus, scheduler, notifier
   ports.py           the four infrastructure interfaces
   repository.py      single-table key design
   service.py         use-cases (create trip, evaluate, simulate, ingest status)
   scenarios.py       demo fog scenarios
   timetable.py       timetable lookups;  data/timetable.json (sample data)
+  railradar.py       optional real trains (RailRadar client, cache, request budget)
+  weather.py         Open-Meteo visibility forecast
+  i18n.py            English and Hindi messages, SMS length limits
+  evaluation.py      scoreboard and calibration:  python -m fogmode.evaluation
+  cost.py            AWS cost estimate:           python -m fogmode.cost
   devserver.py       local FastAPI server (dev only)
   replay.py          CLI: python -m fogmode.replay <scenario>
-web/                 index.html, app.js, style.css (no framework, no build step)
-scripts/             make_sample_timetable.py
-tests/               engine, scenarios, contracts, API, timetable
+web/                 app, compare and share pages, service worker (no framework, no build step)
+scripts/             make_sample_timetable.py, make_icons.py
+tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost
 ```
 
 ## Status
 
 - [x] Phases 0–5: skeleton, models and sample data, risk engine, local adapters, handlers, simulator, dev server, web UI
 - [x] Phase 7: edge cases (overnight rollover, overdue train, departed connection, impossible connection), README
+- [x] Features 1–14 above (RailRadar is built but off until a key is set)
 - [ ] Phase 6: cloud deployment (DynamoDB, EventBridge, EventBridge Scheduler, SNS, Lambda, API Gateway). See `PLAN.md`.
 
 ## AI tools used
 
 This project was built with help from **Claude Code** (Anthropic) for planning, code, tests and docs.
+
+Free data services used at run time: Open-Meteo (visibility forecast) and, optionally, RailRadar
+(crowdsourced train status, unofficial).
 
 ## License
 
