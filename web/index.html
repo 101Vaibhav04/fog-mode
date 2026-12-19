@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fog Mode: don't miss your connection</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">≋</span>
+      <div>
+        <h1>Fog Mode</h1>
+        <p class="tagline">Two trains home, first one running late? We'll tell you early if your connection is at risk, and what to take instead.</p>
+      </div>
+    </div>
+    <p class="data-note" id="data-note"></p>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="card">
+        <h2>Plan a trip</h2>
+        <form id="trip-form" autocomplete="off">
+          <label>Route
+            <select id="f-corridor" required></select>
+          </label>
+          <label>Date of first train
+            <input type="date" id="f-date" required>
+          </label>
+          <label>First train <span class="hint" id="f-leg1-hint"></span>
+            <select id="f-leg1" required></select>
+          </label>
+          <label>Connecting train <span class="hint">buffer = gap minus typical change time</span>
+            <select id="f-leg2" required></select>
+          </label>
+          <div class="row2">
+            <label>Travelling with
+              <select id="f-mobility">
+                <option value="normal">Light bag</option>
+                <option value="luggage">Heavy luggage</option>
+                <option value="assisted">Needs assistance</option>
+              </select>
+            </label>
+            <label>Alert me at <span class="hint">optional</span>
+              <input type="text" id="f-contact" placeholder="email or phone">
+            </label>
+          </div>
+          <fieldset class="mode">
+            <legend>Mode</legend>
+            <label class="radio"><input type="radio" name="mode" value="demo" checked> Demo (simulated fog)</label>
+            <label class="radio"><input type="radio" name="mode" value="live"> Live (real clock)</label>
+          </fieldset>
+          <label id="f-scenario-wrap">Fog scenario
+            <select id="f-scenario"></select>
+          </label>
+          <p class="hint" id="f-scenario-desc"></p>
+          <button type="submit" class="primary">Watch this connection</button>
+          <p class="form-error" id="form-error" role="alert"></p>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Your trips</h2>
+        <ul class="trip-list" id="trip-list"><li class="muted">No trips yet.</li></ul>
+      </section>
+    </aside>
+
+    <section class="content" id="content">
+      <div class="empty card" id="empty-state">
+        <h2>How it works</h2>
+        <ol>
+          <li><strong>Enter both legs</strong> of your journey on the left.</li>
+          <li>Fog Mode keeps checking the <strong>running status</strong> of your first train. Updates in fog are patchy, so it tracks how old and how trustworthy each one is.</li>
+          <li>It works out the <strong>chance you miss the connection</strong>, allowing for how long the platform change really takes.</li>
+          <li>It alerts you <strong>only when it's worth it</strong>, explains why, and lists the next trains you could take.</li>
+        </ol>
+        <p class="muted">Try a demo trip: pick a fog scenario and use the fog controls to play the night forward.</p>
+      </div>
+
+      <div id="trip-view" hidden>
+        <section class="card journey" id="journey"></section>
+
+        <section class="status-grid">
+          <div class="card hero" id="hero"></div>
+          <div class="card" id="controls"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Why</h2>
+            <span class="muted small" id="why-asof"></span>
+          </div>
+          <ul class="why" id="why"></ul>
+          <div id="alternatives"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Chance of missing the connection</h2>
+            <span class="muted small">Dashed lines: alert thresholds</span>
+          </div>
+          <div class="chart-wrap viz-root" id="chart"></div>
+        </section>
+
+        <section class="two-col">
+          <div class="card">
+            <h2>Running-status updates</h2>
+            <p class="muted small">Older updates fade. Conflicting sources are flagged.</p>
+            <table class="table" id="updates"></table>
+          </div>
+          <div class="card">
+            <h2>Alerts sent</h2>
+            <p class="muted small" id="inbox-note"></p>
+            <div id="inbox"></div>
+          </div>
+        </section>
+
+        <p class="footer-actions"><button class="danger" id="delete-trip">Stop watching this trip</button></p>
+      </div>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
