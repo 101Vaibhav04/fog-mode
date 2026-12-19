@@ -1,0 +1,399 @@
+{
+  "_note": "SAMPLE DATA for the Fog Mode demo. Invented trains and timings, not real schedules.",
+  "stations": [
+    {
+      "code": "NDLS",
+      "name": "New Delhi",
+      "transfer_min": 8,
+      "transfer_typical": 15,
+      "transfer_max": 30,
+      "platforms": 16
+    },
+    {
+      "code": "LKO",
+      "name": "Lucknow Charbagh",
+      "transfer_min": 8,
+      "transfer_typical": 15,
+      "transfer_max": 25,
+      "platforms": 9
+    },
+    {
+      "code": "GKP",
+      "name": "Gorakhpur Jn",
+      "transfer_min": 6,
+      "transfer_typical": 12,
+      "transfer_max": 20,
+      "platforms": 10
+    },
+    {
+      "code": "CNB",
+      "name": "Kanpur Central",
+      "transfer_min": 6,
+      "transfer_typical": 12,
+      "transfer_max": 22,
+      "platforms": 10
+    },
+    {
+      "code": "PRYJ",
+      "name": "Prayagraj Jn",
+      "transfer_min": 6,
+      "transfer_typical": 12,
+      "transfer_max": 20,
+      "platforms": 10
+    }
+  ],
+  "trains": [
+    {
+      "train_no": "92401",
+      "name": "Awadh Dawn Express",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "06:10",
+      "arr": "12:40",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": "2"
+    },
+    {
+      "train_no": "92403",
+      "name": "Charbagh Superfast",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "12:20",
+      "arr": "19:10",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "92405",
+      "name": "Capital Link Express",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "15:35",
+      "arr": "23:15",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": "5"
+    },
+    {
+      "train_no": "92407",
+      "name": "Lucknow Night Mail",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "19:40",
+      "arr": "04:00",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": "1"
+    },
+    {
+      "train_no": "92409",
+      "name": "Nawab Superfast",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "21:05",
+      "arr": "05:15",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "92411",
+      "name": "Fogline Express",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "22:15",
+      "arr": "06:20",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": "1"
+    },
+    {
+      "train_no": "92413",
+      "name": "Hazratganj Express",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "23:00",
+      "arr": "07:45",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": "3"
+    },
+    {
+      "train_no": "92415",
+      "name": "Winter Sleeper",
+      "from_code": "NDLS",
+      "to_code": "LKO",
+      "dep": "23:55",
+      "arr": "08:25",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "93501",
+      "name": "Gorakh Early Express",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "04:30",
+      "arr": "09:30",
+      "arr_day_offset": 0,
+      "dep_platform": "4",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93503",
+      "name": "Saryu Link",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "06:45",
+      "arr": "11:35",
+      "arr_day_offset": 0,
+      "dep_platform": "1",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93505",
+      "name": "Purvanchal Intercity",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "07:15",
+      "arr": "12:25",
+      "arr_day_offset": 0,
+      "dep_platform": "6",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93507",
+      "name": "Rapti Express",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "09:15",
+      "arr": "14:25",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "93509",
+      "name": "Gorakhpur Superfast",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "11:40",
+      "arr": "16:40",
+      "arr_day_offset": 0,
+      "dep_platform": "2",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93511",
+      "name": "Terai Express",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "14:00",
+      "arr": "19:30",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "93513",
+      "name": "Evening Link",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "17:25",
+      "arr": "22:10",
+      "arr_day_offset": 0,
+      "dep_platform": "6",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93515",
+      "name": "Night Purvanchal",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "20:10",
+      "arr": "01:25",
+      "arr_day_offset": 1,
+      "dep_platform": "4",
+      "arr_platform": null
+    },
+    {
+      "train_no": "93517",
+      "name": "Midnight Gorakh Mail",
+      "from_code": "LKO",
+      "to_code": "GKP",
+      "dep": "23:30",
+      "arr": "05:10",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "94301",
+      "name": "Kanpur Dawn Express",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "06:00",
+      "arr": "10:50",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": "3"
+    },
+    {
+      "train_no": "94303",
+      "name": "Ganga Superfast",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "08:10",
+      "arr": "13:40",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "94305",
+      "name": "Doab Express",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "13:45",
+      "arr": "19:25",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": "1"
+    },
+    {
+      "train_no": "94307",
+      "name": "Kanpur Evening Mail",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "16:20",
+      "arr": "21:30",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "94309",
+      "name": "Northern Fog Express",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "20:30",
+      "arr": "03:10",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": "2"
+    },
+    {
+      "train_no": "94311",
+      "name": "Kanpur Night Express",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "22:40",
+      "arr": "05:40",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": "4"
+    },
+    {
+      "train_no": "94313",
+      "name": "Late Sleeper",
+      "from_code": "NDLS",
+      "to_code": "CNB",
+      "dep": "23:20",
+      "arr": "05:55",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "95401",
+      "name": "Sangam Early",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "03:15",
+      "arr": "06:05",
+      "arr_day_offset": 0,
+      "dep_platform": "7",
+      "arr_platform": null
+    },
+    {
+      "train_no": "95403",
+      "name": "Triveni Link",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "05:40",
+      "arr": "08:40",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "95405",
+      "name": "Prayag Intercity",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "06:30",
+      "arr": "09:10",
+      "arr_day_offset": 0,
+      "dep_platform": "4",
+      "arr_platform": null
+    },
+    {
+      "train_no": "95407",
+      "name": "Magh Mela Express",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "08:05",
+      "arr": "11:15",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "95409",
+      "name": "Sangam Superfast",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "10:20",
+      "arr": "13:15",
+      "arr_day_offset": 0,
+      "dep_platform": "2",
+      "arr_platform": null
+    },
+    {
+      "train_no": "95411",
+      "name": "Doab Link",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "13:10",
+      "arr": "16:10",
+      "arr_day_offset": 0,
+      "dep_platform": null,
+      "arr_platform": null
+    },
+    {
+      "train_no": "95413",
+      "name": "Evening Sangam",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "17:45",
+      "arr": "20:35",
+      "arr_day_offset": 0,
+      "dep_platform": "4",
+      "arr_platform": null
+    },
+    {
+      "train_no": "95415",
+      "name": "Night Triveni",
+      "from_code": "CNB",
+      "to_code": "PRYJ",
+      "dep": "21:00",
+      "arr": "00:05",
+      "arr_day_offset": 1,
+      "dep_platform": null,
+      "arr_platform": null
+    }
+  ]
+}

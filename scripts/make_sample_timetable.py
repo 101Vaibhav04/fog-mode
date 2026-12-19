@@ -1,0 +1,119 @@
+"""Generate src/fogmode/data/timetable.json, the SAMPLE demo corridors.
+
+These are invented trains and timings for demonstration only. They are NOT real
+Indian Railways schedules. Platforms are deliberately missing for some trains,
+because platform announcements are patchy in real life too.
+
+Run:  python scripts/make_sample_timetable.py
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parents[1] / "src" / "fogmode" / "data" / "timetable.json"
+
+STATIONS = [
+    # code, name, transfer min / typical / max (minutes to change platforms), platforms
+    ("NDLS", "New Delhi", 8, 15, 30, 16),
+    ("LKO", "Lucknow Charbagh", 8, 15, 25, 9),
+    ("GKP", "Gorakhpur Jn", 6, 12, 20, 10),
+    ("CNB", "Kanpur Central", 6, 12, 22, 10),
+    ("PRYJ", "Prayagraj Jn", 6, 12, 20, 10),
+]
+
+# (train_no, name, dep HH:MM, duration minutes, platform at the relevant interchange or None)
+SEGMENTS = {
+    ("NDLS", "LKO"): [
+        ("92401", "Awadh Dawn Express", "06:10", 390, "2"),
+        ("92403", "Charbagh Superfast", "12:20", 410, None),
+        ("92405", "Capital Link Express", "15:35", 460, "5"),
+        ("92407", "Lucknow Night Mail", "19:40", 500, "1"),
+        ("92409", "Nawab Superfast", "21:05", 490, None),
+        ("92411", "Fogline Express", "22:15", 485, "1"),
+        ("92413", "Hazratganj Express", "23:00", 525, "3"),
+        ("92415", "Winter Sleeper", "23:55", 510, None),
+    ],
+    ("LKO", "GKP"): [
+        ("93501", "Gorakh Early Express", "04:30", 300, "4"),
+        ("93503", "Saryu Link", "06:45", 290, "1"),
+        ("93505", "Purvanchal Intercity", "07:15", 310, "6"),
+        ("93507", "Rapti Express", "09:15", 310, None),
+        ("93509", "Gorakhpur Superfast", "11:40", 300, "2"),
+        ("93511", "Terai Express", "14:00", 330, None),
+        ("93513", "Evening Link", "17:25", 285, "6"),
+        ("93515", "Night Purvanchal", "20:10", 315, "4"),
+        ("93517", "Midnight Gorakh Mail", "23:30", 340, None),
+    ],
+    ("NDLS", "CNB"): [
+        ("94301", "Kanpur Dawn Express", "06:00", 290, "3"),
+        ("94303", "Ganga Superfast", "08:10", 330, None),
+        ("94305", "Doab Express", "13:45", 340, "1"),
+        ("94307", "Kanpur Evening Mail", "16:20", 310, None),
+        ("94309", "Northern Fog Express", "20:30", 400, "2"),
+        ("94311", "Kanpur Night Express", "22:40", 420, "4"),
+        ("94313", "Late Sleeper", "23:20", 395, None),
+    ],
+    ("CNB", "PRYJ"): [
+        ("95401", "Sangam Early", "03:15", 170, "7"),
+        ("95403", "Triveni Link", "05:40", 180, None),
+        ("95405", "Prayag Intercity", "06:30", 160, "4"),
+        ("95407", "Magh Mela Express", "08:05", 190, None),
+        ("95409", "Sangam Superfast", "10:20", 175, "2"),
+        ("95411", "Doab Link", "13:10", 180, None),
+        ("95413", "Evening Sangam", "17:45", 170, "4"),
+        ("95415", "Night Triveni", "21:00", 185, None),
+    ],
+}
+
+# Segments that end at an interchange carry the ARRIVAL platform there;
+# segments that start at an interchange carry the DEPARTURE platform there.
+INTERCHANGES = {"LKO", "CNB"}
+
+
+def add_minutes(hhmm: str, minutes: int) -> tuple[str, int]:
+    h, m = (int(x) for x in hhmm.split(":"))
+    total = h * 60 + m + minutes
+    return f"{(total // 60) % 24:02d}:{total % 60:02d}", total // (24 * 60)
+
+
+def build() -> dict:
+    trains = []
+    for (frm, to), rows in SEGMENTS.items():
+        for train_no, name, dep, duration, platform in rows:
+            arr, offset = add_minutes(dep, duration)
+            trains.append(
+                {
+                    "train_no": train_no,
+                    "name": name,
+                    "from_code": frm,
+                    "to_code": to,
+                    "dep": dep,
+                    "arr": arr,
+                    "arr_day_offset": offset,
+                    "dep_platform": platform if frm in INTERCHANGES else None,
+                    "arr_platform": platform if to in INTERCHANGES else None,
+                }
+            )
+    return {
+        "_note": "SAMPLE DATA for the Fog Mode demo. Invented trains and timings, not real schedules.",
+        "stations": [
+            {
+                "code": c,
+                "name": n,
+                "transfer_min": a,
+                "transfer_typical": b,
+                "transfer_max": x,
+                "platforms": p,
+            }
+            for c, n, a, b, x, p in STATIONS
+        ],
+        "trains": trains,
+    }
+
+
+if __name__ == "__main__":
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {OUT}")

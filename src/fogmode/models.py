@@ -1,0 +1,206 @@
+"""Domain models. Plain dataclasses with explicit (de)serialisation to JSON-safe dicts."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from .timeutil import fmt_dt, parse_dt
+
+
+class State:
+    ON_TRACK = "ON_TRACK"
+    WATCH = "WATCH"
+    AT_RISK = "AT_RISK"
+    LIKELY_MISSED = "LIKELY_MISSED"
+    CONNECTED = "CONNECTED"
+    MISSED = "MISSED"
+
+    LEVELS = (ON_TRACK, WATCH, AT_RISK, LIKELY_MISSED)
+    TERMINAL = frozenset({CONNECTED, MISSED})
+
+    @classmethod
+    def level(cls, state: str | None) -> int:
+        return cls.LEVELS.index(state) if state in cls.LEVELS else 0
+
+
+class AlertKind:
+    AT_RISK = "AT_RISK"
+    LIKELY_MISSED = "LIKELY_MISSED"
+    ALL_CLEAR = "ALL_CLEAR"
+    MISSED = "MISSED"
+    CONNECTED = "CONNECTED"
+
+
+MOBILITY_PROFILES = ("normal", "luggage", "assisted")
+
+
+@dataclass
+class Station:
+    code: str
+    name: str
+    transfer_min: float
+    transfer_typical: float
+    transfer_max: float
+    platforms: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+@dataclass
+class TimetableEntry:
+    train_no: str
+    name: str
+    from_code: str
+    to_code: str
+    dep: str  # "HH:MM" at from_code
+    arr: str  # "HH:MM" at to_code
+    arr_day_offset: int = 0
+    dep_platform: str | None = None
+    arr_platform: str | None = None
+
+
+@dataclass
+class Leg:
+    index: int
+    train_no: str
+    train_name: str
+    from_code: str
+    to_code: str
+    date: str  # date the train leaves from_code (YYYY-MM-DD)
+    sched_dep: datetime
+    sched_arr: datetime
+    dep_platform: str | None = None
+    arr_platform: str | None = None
+    feed_key: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        d = dict(self.__dict__)
+        d["sched_dep"] = fmt_dt(self.sched_dep)
+        d["sched_arr"] = fmt_dt(self.sched_arr)
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Leg:
+        return cls(
+            index=int(d["index"]),
+            train_no=d["train_no"],
+            train_name=d["train_name"],
+            from_code=d["from_code"],
+            to_code=d["to_code"],
+            date=d["date"],
+            sched_dep=parse_dt(d["sched_dep"]),
+            sched_arr=parse_dt(d["sched_arr"]),
+            dep_platform=d.get("dep_platform"),
+            arr_platform=d.get("arr_platform"),
+            feed_key=d.get("feed_key", ""),
+        )
+
+
+@dataclass
+class Trip:
+    trip_id: str
+    legs: list[Leg]
+    contact: str = ""
+    mobility: str = "normal"
+    mode: str = "demo"  # "demo" (simulated feed and clock) or "live" (real clock)
+    scenario: str | None = None
+    state: str = State.ON_TRACK
+    created_at: datetime | None = None
+    last_eval_at: datetime | None = None
+    last_alerts: dict[str, str] = field(default_factory=dict)  # alert kind -> iso time
+    risk_alert_active: bool = False
+
+    @property
+    def leg1(self) -> Leg:
+        return self.legs[0]
+
+    @property
+    def leg2(self) -> Leg:
+        return self.legs[1]
+
+    @property
+    def interchange(self) -> str:
+        return self.leg1.to_code
+
+    def meta_dict(self) -> dict[str, Any]:
+        return {
+            "trip_id": self.trip_id,
+            "contact": self.contact,
+            "mobility": self.mobility,
+            "mode": self.mode,
+            "scenario": self.scenario,
+            "state": self.state,
+            "created_at": fmt_dt(self.created_at) if self.created_at else None,
+            "last_eval_at": fmt_dt(self.last_eval_at) if self.last_eval_at else None,
+            "last_alerts": dict(self.last_alerts),
+            "risk_alert_active": self.risk_alert_active,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        d = self.meta_dict()
+        d["legs"] = [leg.to_dict() for leg in self.legs]
+        return d
+
+    @classmethod
+    def from_parts(cls, meta: dict[str, Any], legs: list[Leg]) -> Trip:
+        return cls(
+            trip_id=meta["trip_id"],
+            legs=sorted(legs, key=lambda leg: leg.index),
+            contact=meta.get("contact") or "",
+            mobility=meta.get("mobility") or "normal",
+            mode=meta.get("mode") or "demo",
+            scenario=meta.get("scenario"),
+            state=meta.get("state") or State.ON_TRACK,
+            created_at=parse_dt(meta["created_at"]) if meta.get("created_at") else None,
+            last_eval_at=parse_dt(meta["last_eval_at"]) if meta.get("last_eval_at") else None,
+            last_alerts=dict(meta.get("last_alerts") or {}),
+            risk_alert_active=bool(meta.get("risk_alert_active")),
+        )
+
+
+@dataclass
+class Observation:
+    """One running-status report for a train: 'expected to arrive delay_min late'."""
+
+    feed_key: str
+    reported_at: datetime
+    delay_min: float
+    source: str = "feed"
+    station: str | None = None
+    arrived: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        d = dict(self.__dict__)
+        d["reported_at"] = fmt_dt(self.reported_at)
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Observation:
+        return cls(
+            feed_key=d["feed_key"],
+            reported_at=parse_dt(d["reported_at"]),
+            delay_min=float(d["delay_min"]),
+            source=d.get("source") or "feed",
+            station=d.get("station"),
+            arrived=bool(d.get("arrived")),
+        )
+
+
+@dataclass
+class Alert:
+    alert_id: str
+    trip_id: str
+    at: datetime
+    kind: str
+    subject: str
+    message: str
+    p_miss: float = 0.0
+    confident: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        d = dict(self.__dict__)
+        d["at"] = fmt_dt(self.at)
+        return d
