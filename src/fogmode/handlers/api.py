@@ -10,6 +10,9 @@ Routes (all JSON):
   GET    /api/trips/{id}
   DELETE /api/trips/{id}
   POST   /api/trips/{id}/sim       {"action": "step"|"run"|"reset", "steps": n, "scenario": ".."}
+  POST   /api/trips/{id}/settings  {"sleep": true|false}
+  POST   /api/trips/{id}/switch    {"train_no": "..", "date": "YYYY-MM-DD"}  move to a later connection
+  POST   /api/trips/{id}/made-it   {"transfer_min": n}  the traveller caught the connection
   POST   /api/status               live running-status report (feed adapter / manual)
   GET    /api/scoreboard[?nights=]  Fog Mode vs a naive alerter, plus calibration
 """
@@ -73,6 +76,21 @@ def _sim(svc, params, qs, body):
     return 200, {"sim": sim, **service.trip_view(svc, params["trip_id"])}
 
 
+def _settings(svc, params, qs, body):
+    service.update_settings(svc, params["trip_id"], body)
+    return 200, service.trip_view(svc, params["trip_id"])
+
+
+def _switch(svc, params, qs, body):
+    service.switch_connection(svc, params["trip_id"], body)
+    return 200, service.trip_view(svc, params["trip_id"])
+
+
+def _made_it(svc, params, qs, body):
+    service.made_it(svc, params["trip_id"], body)
+    return 200, service.trip_view(svc, params["trip_id"])
+
+
 def _scoreboard(svc, params, qs, body):
     from ..evaluation import cached_scoreboard
 
@@ -94,6 +112,9 @@ ROUTES: list[Route] = [
     ("GET", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _get_trip),
     ("DELETE", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _delete_trip),
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/sim$"), _sim),
+    ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/settings$"), _settings),
+    ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/switch$"), _switch),
+    ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/made-it$"), _made_it),
     ("POST", re.compile(r"^/api/status$"), _status),
     ("GET", re.compile(r"^/api/scoreboard$"), _scoreboard),
 ]

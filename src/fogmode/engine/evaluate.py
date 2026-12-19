@@ -53,6 +53,7 @@ class Evaluation:
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     decision: str = ""
     fog: FogForecast | None = None
+    destination_eta: datetime | None = None  # when the booked connection reaches the final stop
 
     def snapshot(self) -> dict[str, Any]:
         a = self.arrival
@@ -76,6 +77,7 @@ class Evaluation:
             "dep2_shift_min": round(self.dep2_shift_min, 1),
             "est_arrival": fmt_dt(self.est_arrival),
             "dep2_effective": fmt_dt(self.dep2_effective),
+            "destination_eta": fmt_dt(self.destination_eta) if self.destination_eta else None,
             "minutes_to_connection": round(self.minutes_to_connection),
             "deadline_close": self.deadline_close,
             "alert_kind": self.alert_kind,
@@ -116,6 +118,7 @@ def find_alternatives(
                 "sched_dep": fmt_dt(c.sched_dep),
                 "sched_arr": fmt_dt(c.sched_arr),
                 "dep_platform": c.dep_platform,
+                "later_by_min": round(minutes_between(booked.sched_arr, c.sched_arr)),
                 "buffer_min": round(slack),
                 "p_miss": round(p, 3),
             }
@@ -187,6 +190,7 @@ def evaluate(
         headline=HEADLINES[state],
         alternatives=alts,
         fog=fog,
+        destination_eta=leg2.sched_arr + timedelta(minutes=shift),
     )
     ev.explanation = explain(ev, leg1, leg2, station, mobility, params)
     ev.decision = decision_reason(ev, suppressed or None, params)
@@ -323,11 +327,19 @@ def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: st
             alt = ev.alternatives[0]
             lines.append(
                 f"Next option: {alt['train_no']} {alt['train_name']} at {alt['sched_dep'][11:16]}, "
-                f"arriving {alt['sched_arr'][11:16]} ({alt['p_miss'] * 100:.0f}% risk)."
+                f"reaching {leg2.to_code} at {alt['sched_arr'][11:16]}, {_later(alt['later_by_min'])} "
+                f"({alt['p_miss'] * 100:.0f}% risk)."
             )
         else:
             lines.append(f"No later train to {leg2.to_code} within {params.alt_horizon_h:.0f} h.")
     return lines
+
+
+def _later(minutes: float) -> str:
+    if minutes <= 0:
+        return "no later than planned"
+    h, m = divmod(int(round(minutes)), 60)
+    return f"{h} h {m:02d} min later than planned" if h else f"{m} min later than planned"
 
 
 def _late(delay: float) -> str:

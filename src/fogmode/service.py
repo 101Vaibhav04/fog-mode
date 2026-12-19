@@ -13,7 +13,7 @@ from .events import CONNECTION_RISK_CHANGED, TRAIN_STATUS_UPDATED, TRIP_CHECK_DU
 from .models import MOBILITY_PROFILES, Alert, AlertKind, FogForecast, Observation, State, Trip
 from .scenarios import SCENARIOS
 from .timetable import TimetableError
-from .timeutil import add_minutes, fmt_dt, minutes_between, now_ist, parse_day, parse_dt
+from .timeutil import add_minutes, fmt_dt, hhmm, minutes_between, now_ist, parse_day, parse_dt
 from .weather import DEMO_VISIBILITY, simulated_forecast
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -123,6 +123,7 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
         mode=mode,
         scenario=scenario if mode == "demo" else None,
         created_at=now,
+        sleep=bool(body.get("sleep")),
     )
     svc.repo.save_trip(trip)
     svc.notifier.subscribe(trip_id, contact)
@@ -133,6 +134,100 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
         svc.scheduler.schedule_trip_checks(trip_id, until=leg2.sched_dep + timedelta(minutes=30))
         svc.bus.publish(TRIP_CHECK_DUE, {"trip_id": trip_id, "now": fmt_dt(now)})
     return svc.repo.get_trip(trip_id)  # type: ignore[return-value]
+
+
+def update_settings(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
+    trip = svc.repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    if "sleep" in body:
+        trip.sleep = bool(body["sleep"])
+    svc.repo.save_trip_meta(trip)
+    return trip
+
+
+def _trip_now(svc: Services, trip: Trip) -> datetime:
+    """The trip's clock: simulated time for demo trips, the real clock for live ones."""
+    if trip.mode == "demo":
+        sim = svc.repo.get_sim(trip.trip_id)
+        if sim:
+            return parse_dt(sim["now"])
+    return now_ist()
+
+
+def switch_connection(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
+    """Move the trip onto a later second train (from an alert's options), and keep watching."""
+    repo = svc.repo
+    trip = repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    if trip.made_it:
+        raise ServiceError("You already told us you made your connection")
+    train_no, day = body.get("train_no"), body.get("date")
+    if not train_no:
+        raise ServiceError("Missing field: train_no")
+    now = _trip_now(svc, trip)
+    options = svc.timetable.connection_options(trip.leg1, trip.leg2.to_code, hours=24)
+    match = [o["leg"] for o in options if o["leg"].train_no == train_no and (not day or o["leg"].date == day)]
+    match = [leg for leg in match if leg.sched_dep > now and leg.sched_dep > trip.leg2.sched_dep]
+    if not match:
+        raise ServiceError(f"Train {train_no} is not a later connection you can still catch")
+    new = match[0]
+    old = trip.leg2
+    if trip.mode == "demo":
+        new.feed_key += f"#SIM#{trip_id}"
+    trip.legs = [trip.leg1, new]
+    trip.switches.append({"at": fmt_dt(now), "from_train": old.train_no, "to_train": new.train_no,
+                          "from_dep": fmt_dt(old.sched_dep), "to_dep": fmt_dt(new.sched_dep)})
+    trip.state = State.ON_TRACK
+    trip.last_alerts, trip.risk_alert_active, trip.told_risk, trip.pending_alert = {}, False, False, None
+    repo.save_trip(trip)
+    svc.notifier.send(
+        trip_id, trip.contact,
+        f"Fog Mode: now watching {trip.leg1.train_no} → {new.train_no} at {trip.interchange}",
+        f"Switched your connection from {old.train_no} ({hhmm(old.sched_dep)}) to {new.train_no} {new.train_name} "
+        f"({hhmm(new.sched_dep)}, reaches {new.to_code} {hhmm(new.sched_arr)}). We'll keep watching.",
+        "SWITCHED",
+    )
+    if trip.mode == "demo":
+        sim = repo.get_sim(trip_id)
+        if sim:
+            sim["done"] = False
+            repo.save_sim(trip_id, sim)
+    else:
+        svc.scheduler.schedule_trip_checks(trip_id, until=new.sched_dep + timedelta(minutes=30))
+    svc.bus.publish(TRIP_CHECK_DUE, {"trip_id": trip_id, "now": fmt_dt(now)})
+    return repo.get_trip(trip_id)  # type: ignore[return-value]
+
+
+def made_it(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
+    """The traveller is on the connecting train. Optionally they say how long the change took."""
+    repo = svc.repo
+    trip = repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    transfer = body.get("transfer_min")
+    if transfer not in (None, ""):
+        try:
+            transfer = float(transfer)
+        except (TypeError, ValueError):
+            raise ServiceError("transfer_min must be a number") from None
+        if not 1 <= transfer <= 120:
+            raise ServiceError("transfer_min must be between 1 and 120")
+    else:
+        transfer = None
+    now = _trip_now(svc, trip)
+    trip.made_it = {"at": fmt_dt(now), "transfer_min": transfer}
+    trip.state = State.CONNECTED
+    trip.pending_alert = None
+    repo.save_trip_meta(trip)
+    svc.scheduler.cancel_trip_checks(trip_id)
+    if trip.mode == "demo":
+        sim = repo.get_sim(trip_id)
+        if sim:
+            sim["done"] = True
+            repo.save_sim(trip_id, sim)
+    return trip
 
 
 def delete_trip(svc: Services, trip_id: str) -> None:
@@ -197,6 +292,7 @@ def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
         "inbox": repo.inbox(trip_id),
         "sim": sim,
         "scenario": SCENARIOS[trip.scenario].to_dict() if trip.scenario in SCENARIOS else None,
+        "wake_at": fmt_dt(wake_time(trip)),
     }
 
 
@@ -271,11 +367,17 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         params=params,
         fog=fog,
     )
-    repo.add_snapshot(trip_id, ev.snapshot())
-
     trip.state = ev.state
     trip.last_eval_at = now
+    wake = wake_time(trip)
+    sleeping = trip.sleep and now < wake
     if ev.alert_kind:
+        deliver = True
+        if sleeping and ev.alert_kind in SLEEP_HOLDS:
+            deliver = False
+            ev.decision += f" · held until {hhmm(wake)} (sleep mode)"
+        elif ev.alert_kind in (AlertKind.CONNECTED, AlertKind.ALL_CLEAR) and not trip.told_risk:
+            deliver = False  # they were never told of a risk (slept through it): nothing to take back
         subject, message = format_alert(trip, ev)
         alert = Alert(
             alert_id=f"{trip_id}#{fmt_dt(now)}#{ev.alert_kind}",
@@ -286,6 +388,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
             message=message,
             p_miss=round(ev.p_miss, 3),
             confident=ev.arrival.confident,
+            delivered=deliver,
         )
         if repo.add_alert(alert):  # idempotent: a duplicate event will not alert twice
             trip.last_alerts[ev.alert_kind] = fmt_dt(now)
@@ -293,22 +396,61 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
                 trip.risk_alert_active = True
             elif ev.alert_kind in (AlertKind.ALL_CLEAR, AlertKind.CONNECTED):
                 trip.risk_alert_active = False
-            svc.bus.publish(
-                CONNECTION_RISK_CHANGED,
-                {
-                    "trip_id": trip_id,
-                    "kind": ev.alert_kind,
-                    "state": ev.state,
-                    "p_miss": round(ev.p_miss, 3),
-                    "subject": subject,
-                    "message": message,
-                    "at": fmt_dt(now),
-                },
+            if deliver:
+                _deliver(svc, trip, ev, ev.alert_kind, subject, message, now)
+                trip.pending_alert = None
+            elif ev.alert_kind in SLEEP_HOLDS:
+                trip.pending_alert = {"kind": ev.alert_kind, "at": fmt_dt(now), "wake_at": fmt_dt(wake)}
+    elif trip.pending_alert and not sleeping:
+        # Wake-up: one message with the picture as it is now (nothing, if the risk went away overnight).
+        held = trip.pending_alert
+        trip.pending_alert = None
+        if ev.state in (State.AT_RISK, State.LIKELY_MISSED):
+            subject, message = format_alert(trip, ev, kind=ev.state)
+            subject = f"Wake-up: {subject}"
+            message = f"(Held while you slept; first raised at {hhmm(parse_dt(held['at']))}.)\n\n{message}"
+            repo.add_alert(
+                Alert(f"{trip_id}#{fmt_dt(now)}#WAKE", trip_id, now, ev.state, subject, message,
+                      round(ev.p_miss, 3), ev.arrival.confident)
             )
+            _deliver(svc, trip, ev, ev.state, subject, message, now)
+            ev.decision = f"Wake-up alert sent: {ev.state} at {ev.p_miss * 100:.0f}% (held overnight by sleep mode)"
+        else:
+            ev.decision += " · overnight alert dropped: the risk went away while you slept"
+    repo.add_snapshot(trip_id, ev.snapshot())
     repo.save_trip_meta(trip)
     if ev.state in State.TERMINAL:
         svc.scheduler.cancel_trip_checks(trip_id)
     return ev
+
+
+SLEEP_HOLDS = (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED, AlertKind.ALL_CLEAR)
+SLEEP_WAKE_BEFORE_MIN = 90
+
+
+def wake_time(trip: Trip) -> datetime:
+    """Sleep mode holds alerts until this long before the connection: enough time to act."""
+    return trip.leg2.sched_dep - timedelta(minutes=SLEEP_WAKE_BEFORE_MIN)
+
+
+def _deliver(svc: Services, trip: Trip, ev: engine.Evaluation, kind: str, subject: str, message: str,
+             now: datetime) -> None:
+    if kind in (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED):
+        trip.told_risk = True
+    elif kind in (AlertKind.ALL_CLEAR, AlertKind.CONNECTED, AlertKind.MISSED):
+        trip.told_risk = False
+    svc.bus.publish(
+        CONNECTION_RISK_CHANGED,
+        {
+            "trip_id": trip.trip_id,
+            "kind": kind,
+            "state": ev.state,
+            "p_miss": round(ev.p_miss, 3),
+            "subject": subject,
+            "message": message,
+            "at": fmt_dt(now),
+        },
+    )
 
 
 def trip_fog(svc: Services, trip: Trip) -> FogForecast | None:
@@ -319,7 +461,8 @@ def trip_fog(svc: Services, trip: Trip) -> FogForecast | None:
     return svc.weather.forecast(svc.timetable.station(trip.interchange), trip.leg1.sched_arr)
 
 
-def format_alert(trip: Trip, ev: engine.Evaluation) -> tuple[str, str]:
+def format_alert(trip: Trip, ev: engine.Evaluation, kind: str | None = None) -> tuple[str, str]:
+    kind = kind or ev.alert_kind
     route = f"{trip.leg1.train_no} → {trip.leg2.train_no} at {trip.interchange}"
     pct = f"{ev.p_miss * 100:.0f}%"
     subjects = {
@@ -330,17 +473,23 @@ def format_alert(trip: Trip, ev: engine.Evaluation) -> tuple[str, str]:
         AlertKind.CONNECTED: f"Fog Mode: you made it: {route}",
     }
     lines = [ev.headline + ".", "", *ev.explanation]
+    if ev.destination_eta and kind not in (AlertKind.MISSED,):
+        lines.append(f"If you make it, you reach {trip.leg2.to_code} at {hhmm(ev.destination_eta)}.")
     if ev.alternatives:
         lines += ["", "Your options:"]
         for a in ev.alternatives:
             lines.append(
                 f"  • {a['train_no']} {a['train_name']}: departs {a['sched_dep'][11:16]}"
                 f"{' (pf ' + a['dep_platform'] + ')' if a.get('dep_platform') else ''}, "
-                f"arrives {a['sched_arr'][11:16]}, risk {a['p_miss'] * 100:.0f}%"
+                f"reaches {trip.leg2.to_code} {a['sched_arr'][11:16]} (+{a['later_by_min']} min), "
+                f"risk {a['p_miss'] * 100:.0f}%"
             )
+    if kind in (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED, AlertKind.MISSED) and ev.alternatives:
+        lines += ["", "In the app: tap 'Switch to this train' to move your connection, "
+                  "or 'I made it' once you're on board."]
     if trip.mode == "demo":
         lines += ["", "(Demo trip: simulated train updates.)"]
-    return subjects[ev.alert_kind], "\n".join(lines)  # type: ignore[index]
+    return subjects[kind], "\n".join(lines)  # type: ignore[index]
 
 
 # ---- demo simulator -----------------------------------------------------------------------------

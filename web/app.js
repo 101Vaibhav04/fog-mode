@@ -10,7 +10,7 @@ const STATE_LABEL = {
   LIKELY_MISSED: "LIKELY MISSED", MISSED: "MISSED", CONNECTED: "CONNECTED",
 };
 const STATE_ICON = { ON_TRACK: "✓", WATCH: "◐", AT_RISK: "⚠", LIKELY_MISSED: "✕", MISSED: "✕", CONNECTED: "✓" };
-const KIND_STATE = { AT_RISK: "AT_RISK", LIKELY_MISSED: "LIKELY_MISSED", ALL_CLEAR: "ON_TRACK", MISSED: "MISSED", CONNECTED: "CONNECTED" };
+const KIND_STATE = { AT_RISK: "AT_RISK", LIKELY_MISSED: "LIKELY_MISSED", ALL_CLEAR: "ON_TRACK", MISSED: "MISSED", CONNECTED: "CONNECTED", SWITCHED: "ON_TRACK" };
 
 // ---- helpers --------------------------------------------------------------------------------
 
@@ -58,6 +58,9 @@ async function init() {
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", onModeChange));
   $("trip-form").addEventListener("submit", onCreate);
   $("delete-trip").addEventListener("click", onDelete);
+  $("hero").addEventListener("click", onHeroClick);
+  $("hero").addEventListener("change", onHeroChange);
+  $("alternatives").addEventListener("click", onSwitchClick);
 
   showScenarioDesc();
   await loadLeg1("92411");
@@ -117,7 +120,7 @@ async function onCreate(e) {
       body: {
         from: c.from, via: c.via, to: c.to, date: $("f-date").value,
         leg1_train: $("f-leg1").value, leg2_train: leg2Train, leg2_date: leg2Date,
-        mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode,
+        mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode, sleep: $("f-sleep").checked,
         scenario: mode === "demo" ? $("f-scenario").value : null,
       },
     });
@@ -226,7 +229,16 @@ function renderHero(v) {
         <span>Est. arrival <strong>${hhmm(s.est_arrival)}</strong> (±${Math.round(s.arrival_sigma_min)} min)</span>
         <span>Buffer <strong>${Math.round(s.slack_min)} min</strong></span>
         <span>${esc(stale)}</span>
+        ${s.destination_eta && s.state !== "MISSED" ? `<span>Reach ${esc(v.trip.legs[1].to_code)} <strong>${hhmm(s.destination_eta)}</strong></span>` : ""}
+        ${v.trip.pending_alert ? `<span class="chip warn" title="Sleep mode is holding a ${esc(v.trip.pending_alert.kind)} alert">😴 alert held until ${hhmm(v.wake_at)}</span>` : ""}
         ${s.fog ? `<span class="chip fog" title="${esc(s.fog.source)}${s.fog.visibility_m != null ? `: visibility about ${s.fog.visibility_m} m` : ""}">🌫 ${esc(s.fog.label)}${s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? (s.fog.visibility_m / 1000).toFixed(1) + " km" : s.fog.visibility_m + " m"}` : ""}</span>` : ""}
+      </div>
+      <div class="hero-actions">
+        ${v.trip.made_it
+          ? `<span class="chip">✓ You told us you made it${v.trip.made_it.transfer_min ? ` (change took ${v.trip.made_it.transfer_min} min)` : ""}</span>`
+          : terminal ? "" : `<button id="made-it">I made my connection</button>
+             <input type="number" id="made-it-min" min="1" max="120" placeholder="change took (min)" aria-label="How many minutes the change took">`}
+        <label class="radio check"><input type="checkbox" id="sleep-toggle" ${v.trip.sleep ? "checked" : ""}> Sleep mode${v.trip.sleep ? ` (wake ${hhmm(v.wake_at)})` : ""}</label>
       </div>
     </div>`;
 }
@@ -343,6 +355,33 @@ function stopPlay() {
   if (b) b.textContent = "▶ Play";
 }
 
+async function tripAction(path, body) {
+  try {
+    const view = await api(`/trips/${state.tripId}/${path}`, { method: "POST", body });
+    showTrip(view);
+    refreshList();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function onHeroClick(e) {
+  if (e.target.id !== "made-it") return;
+  const min = $("made-it-min").value;
+  tripAction("made-it", { transfer_min: min ? Number(min) : null });
+}
+
+function onHeroChange(e) {
+  if (e.target.id === "sleep-toggle") tripAction("settings", { sleep: e.target.checked });
+}
+
+function onSwitchClick(e) {
+  const btn = e.target.closest("[data-switch]");
+  if (!btn) return;
+  const [train_no, date] = btn.dataset.switch.split("|");
+  tripAction("switch", { train_no, date });
+}
+
 function renderWhy(v) {
   const s = v.latest;
   $("why-asof").textContent = s ? `as of ${hhmm(s.at)}${v.trip.mode === "demo" ? " (simulated time)" : ""}` : "";
@@ -355,11 +394,12 @@ function renderWhy(v) {
     <div class="alts">
       <h3>If you miss it: next trains to ${esc(alts[0].to_code)}</h3>
       <table class="table">
-        <thead><tr><th>Train</th><th>Departs</th><th>Arrives</th><th>Your buffer</th><th>Risk</th></tr></thead>
+        <thead><tr><th>Train</th><th>Departs</th><th>Reaches ${esc(alts[0].to_code)}</th><th>Your buffer</th><th>Risk</th><th></th></tr></thead>
         <tbody>${alts.map((a) => `<tr>
           <td><strong>${esc(a.train_no)}</strong> ${esc(a.train_name)}</td>
           <td>${hhmm(a.sched_dep)}${a.dep_platform ? ` <span class="chip">pf ${esc(a.dep_platform)}</span>` : ""}</td>
-          <td>${hhmm(a.sched_arr)}</td><td>${a.buffer_min} min</td><td>${pct(a.p_miss)}%</td></tr>`).join("")}</tbody>
+          <td>${hhmm(a.sched_arr)} <span class="muted small">(+${a.later_by_min} min)</span></td><td>${a.buffer_min} min</td><td>${pct(a.p_miss)}%</td>
+          <td>${v.trip.made_it ? "" : `<button class="small" data-switch="${esc(a.train_no)}|${esc(a.date)}">Switch to this train</button>`}</td></tr>`).join("")}</tbody>
       </table>
     </div>` : "";
 }
@@ -406,6 +446,10 @@ function renderInbox(v) {
 }
 
 function alertTime(v, m) {
+  if (m.kind === "SWITCHED") {
+    const sw = v.trip.switches.find((x) => m.subject.includes(`→ ${x.to_train} `));
+    if (sw) return sw.at;
+  }
   const a = v.alerts.find((x) => x.subject === m.subject && x.kind === m.kind);
   return a ? a.at : m.sent_at;
 }

@@ -126,6 +126,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .chip { display: inline-block; font-size: .75rem; padding: .1rem .45rem; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }
 .chip.warn { color: var(--warning-ink); border-color: currentColor; }
 .chip.fog { color: var(--text-secondary); }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: .6rem; }
+.hero-actions input[type=number] { width: 10rem; }
+button.small { font-size: .8rem; padding: .2rem .55rem; }
+label.check { display: flex; align-items: center; gap: .4rem; }
 
 .controls h2 { display: flex; justify-content: space-between; align-items: baseline; }
 .clock { font-variant-numeric: tabular-nums; font-size: 1.6rem; font-weight: 700; }

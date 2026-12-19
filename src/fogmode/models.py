@@ -143,6 +143,11 @@ class Trip:
     last_eval_at: datetime | None = None
     last_alerts: dict[str, str] = field(default_factory=dict)  # alert kind -> iso time
     risk_alert_active: bool = False
+    sleep: bool = False  # hold risk alerts until shortly before the connection
+    pending_alert: dict[str, Any] | None = None  # an alert held back by sleep mode
+    told_risk: bool = False  # the traveller has actually been sent a risk alert (not taken back)
+    made_it: dict[str, Any] | None = None  # the traveller said they caught the connection
+    switches: list[dict[str, Any]] = field(default_factory=list)  # connections they moved away from
 
     @property
     def leg1(self) -> Leg:
@@ -168,6 +173,11 @@ class Trip:
             "last_eval_at": fmt_dt(self.last_eval_at) if self.last_eval_at else None,
             "last_alerts": dict(self.last_alerts),
             "risk_alert_active": self.risk_alert_active,
+            "sleep": self.sleep,
+            "pending_alert": self.pending_alert,
+            "told_risk": self.told_risk,
+            "made_it": self.made_it,
+            "switches": list(self.switches),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -189,6 +199,11 @@ class Trip:
             last_eval_at=parse_dt(meta["last_eval_at"]) if meta.get("last_eval_at") else None,
             last_alerts=dict(meta.get("last_alerts") or {}),
             risk_alert_active=bool(meta.get("risk_alert_active")),
+            sleep=bool(meta.get("sleep")),
+            pending_alert=meta.get("pending_alert"),
+            told_risk=bool(meta.get("told_risk")),
+            made_it=meta.get("made_it"),
+            switches=list(meta.get("switches") or []),
         )
 
 
@@ -230,6 +245,7 @@ class Alert:
     message: str
     p_miss: float = 0.0
     confident: bool = True
+    delivered: bool = True  # False: decided, but held back by sleep mode
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)

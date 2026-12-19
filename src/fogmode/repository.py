@@ -13,12 +13,15 @@ Key design (identical locally and in DynamoDB):
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from typing import Any
 
 from .models import Alert, Leg, Observation, Trip
 from .ports import Table
 from .timeutil import fmt_dt, now_ist
+
+_INBOX_SEQ = itertools.count()
 
 
 def _trip_pk(trip_id: str) -> str:
@@ -155,7 +158,10 @@ class Repository:
         self.table.put(
             {
                 "pk": _trip_pk(trip_id),
-                "sk": f"INBOX#{fmt_dt(now_ist())}#{uuid.uuid4().hex[:6]}",
+                # Microseconds plus a per-process sequence keep messages in send order even when
+                # the clock does not tick between them (Windows clocks can be coarse).
+                "sk": f"INBOX#{now_ist().isoformat(timespec='microseconds')}#{next(_INBOX_SEQ):010d}"
+                f"{uuid.uuid4().hex[:4]}",
                 "type": "inbox",
                 **message,
             }
