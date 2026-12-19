@@ -63,6 +63,9 @@ class Timetable:
 
     # ---- trains -------------------------------------------------------------------------
 
+    def entries(self) -> list[TimetableEntry]:
+        return list(self._entries)
+
     def trains(self, from_code: str, to_code: str) -> list[TimetableEntry]:
         return sorted(
             (e for e in self._entries if e.from_code == from_code and e.to_code == to_code),

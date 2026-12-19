@@ -48,6 +48,7 @@ class Station:
     lng: float | None = None
     name_hi: str | None = None
     access: dict[str, Any] | None = None  # help for travellers who need assistance (sample text)
+    facilities: dict[str, Any] | None = None  # waiting rooms, food, cloak room (sample text)
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)

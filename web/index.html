@@ -20,17 +20,27 @@
       <a class="brand" href="#/"><img class="brand-mark" src="logo.svg" alt=""> Fog Mode</a>
       <nav class="nav" aria-label="Main">
         <a href="#/" data-nav="home" data-i18n="nav_journeys">Journeys</a>
-        <a href="#/about" data-nav="about" data-i18n="nav_how">How it works</a>
-        <a href="compare.html" data-i18n="nav_compare">Proof</a>
+        <a href="#/check" data-nav="check" data-i18n="nav_check">Check a connection</a>
+        <a href="#/fog" data-nav="fog" data-i18n="nav_fog">Fog tonight</a>
+        <a href="#/stations" data-nav="stations" data-i18n="nav_stations">Stations</a>
       </nav>
       <div class="appbar-end">
         <span class="sample-pill" id="sample-pill" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#info"/></svg><span class="label" data-i18n="sample_pill">Sample data</span></span>
         <button type="button" class="btn btn-ghost btn-sm" id="lang-toggle" lang="hi"><svg class="icon" aria-hidden="true"><use href="icons.svg#globe"/></svg><span>हिन्दी</span></button>
+        <a class="btn btn-ghost btn-sm profile-btn" href="#/profile" data-nav="profile" id="profile-btn" aria-label="Your profile"><svg class="icon" aria-hidden="true"><use href="icons.svg#user"/></svg></a>
         <a class="btn btn-primary btn-sm" href="#/new" id="new-btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg><span data-i18n="new_journey">Track a journey</span></a>
       </div>
     </div>
     <div class="offline-banner" id="offline-banner" role="status" hidden></div>
   </header>
+
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/" data-nav="home"><svg class="icon" aria-hidden="true"><use href="icons.svg#train"/></svg><span data-i18n="tab_journeys">Journeys</span></a>
+    <a href="#/check" data-nav="check"><svg class="icon" aria-hidden="true"><use href="icons.svg#shield"/></svg><span data-i18n="tab_check">Check</span></a>
+    <a href="#/fog" data-nav="fog"><svg class="icon" aria-hidden="true"><use href="icons.svg#fog"/></svg><span data-i18n="tab_fog">Fog</span></a>
+    <a href="#/stations" data-nav="stations"><svg class="icon" aria-hidden="true"><use href="icons.svg#pin"/></svg><span data-i18n="tab_stations">Stations</span></a>
+    <a href="#/profile" data-nav="profile"><svg class="icon" aria-hidden="true"><use href="icons.svg#user"/></svg><span data-i18n="tab_profile">Profile</span></a>
+  </nav>
 
   <main class="view" id="view" tabindex="-1">
     <div class="skeleton" style="height: 320px"></div>
@@ -38,7 +48,7 @@
 
   <footer class="footer">
     <span>Fog Mode · <span id="footer-note">Built for WeMakeDevs Winter Hacks</span></span>
-    <span><a href="compare.html" data-i18n="nav_compare">Proof</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather by Open-Meteo</a></span>
+    <span class="footer-links"><a href="#/help/missed" data-i18n="foot_missed">If you miss a train</a><a href="#/about" data-i18n="foot_about">About</a><a href="compare.html" data-i18n="foot_accuracy">Our accuracy</a><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather by Open-Meteo</a></span>
   </footer>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>

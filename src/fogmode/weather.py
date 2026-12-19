@@ -107,6 +107,23 @@ class OpenMeteo:
             return None
         return pick(table, at, self.window_h, "Open-Meteo forecast")
 
+    source_name = "Open-Meteo forecast"
+
+    def hourly(self, station: Station, start: datetime, end: datetime) -> list[tuple[str, float]] | None:
+        """(hour, visibility in metres) for every forecast hour from start to end, or None."""
+        if station.lat is None or station.lng is None:
+            return None
+        table = self._hourly(station)
+        if not table:
+            return None
+        out, t = [], start.astimezone(IST).replace(minute=0, second=0, microsecond=0)
+        while t <= end:
+            key = t.strftime("%Y-%m-%dT%H:%M")
+            if key in table:
+                out.append((key, table[key]))
+            t += timedelta(hours=1)
+        return out or None
+
 
 def pick(table: dict[str, float], at: datetime, window_h: int, source: str) -> FogForecast | None:
     """Worst (lowest) visibility over the hours the train approaches the station."""

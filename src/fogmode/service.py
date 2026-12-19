@@ -80,6 +80,54 @@ def leg2_options(svc: Services, from_code: str, via: str, to: str, day: str, leg
     return [{**o["leg"].to_dict(), "gap_min": o["gap_min"], "buffer_min": o["buffer_min"]} for o in opts]
 
 
+# ---- before you travel: connection check, fog tonight, station guide ------------------------------
+
+
+def check_connection(svc: Services, from_code: str, via: str, to: str, day: str, leg1_train: str,
+                     mobility: str = "normal", source: str | None = None) -> dict[str, Any]:
+    from . import planner
+
+    if mobility not in MOBILITY_PROFILES:
+        raise ServiceError(f"mobility must be one of {', '.join(MOBILITY_PROFILES)}")
+    tt = timetable_for(svc, source)
+    _check_day(day)
+    try:
+        leg1 = tt.make_leg(tt.entry(leg1_train, from_code, via), day, 1).to_dict()
+        station = tt.station(via)
+    except TimetableError as e:
+        raise ServiceError(str(e)) from None
+    options = leg2_options(svc, from_code, via, to, day, leg1_train, source)
+    return planner.check_connection(station, leg1, options, mobility, learned_transfer(svc, via, "live"))
+
+
+def fog_tonight(svc: Services, now: datetime | None = None) -> dict[str, Any]:
+    from . import planner
+
+    return planner.fog_tonight(svc.timetable.stations(), svc.weather, now)
+
+
+def station_view(svc: Services, code: str) -> dict[str, Any]:
+    tt = svc.timetable
+    try:
+        st = tt.station(code.upper())
+    except TimetableError as e:
+        raise ServiceError(str(e), 404) from None
+    deps = sorted((e for e in tt.entries() if e.from_code == st.code), key=lambda e: e.dep)
+    arrs = sorted((e for e in tt.entries() if e.to_code == st.code), key=lambda e: e.arr)
+    learned = learned_transfer(svc, st.code, "live")
+
+    def row(e: Any, other: str, at: str, pf: str | None) -> dict[str, Any]:
+        return {"train_no": e.train_no, "name": e.name, "station": other, "time": at, "platform": pf}
+
+    return {
+        "station": st.to_dict(),
+        "departures": [row(e, e.to_code, e.dep, e.dep_platform) for e in deps],
+        "arrivals": [row(e, e.from_code, e.arr, e.arr_platform) for e in arrs],
+        "learned": {"reports": learned[0], "mean_min": round(learned[1], 1)} if learned else None,
+        "data_note": tt.note,
+    }
+
+
 def _check_day(day: str) -> None:
     try:
         parse_day(day)

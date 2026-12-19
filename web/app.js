@@ -1,5 +1,6 @@
 /* Fog Mode web app: plain JS, no build step. Talks to /api (local dev server today, API Gateway later).
-   Screens (hash routes): #/ journeys or landing · #/about · #/new[/demo|/live] · #/trip/<id> */
+   Screens (hash routes): #/ journeys or landing · #/about · #/new[/demo|/live] · #/trip/<id>
+   · #/check · #/fog · #/stations · #/station/<code> · #/help/missed · #/profile */
 "use strict";
 
 const API = (window.FOGMODE_API || "") + "/api";
@@ -286,15 +287,25 @@ function stopTimers() {
 
 async function route() {
   const h = location.hash || "#/";
-  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
-    (a.dataset.nav === "home" && (h === "#/" || h.startsWith("#/trip"))) || (a.dataset.nav === "about" && h === "#/about")));
+  const section = h === "#/" || h.startsWith("#/trip") ? "home" : h.startsWith("#/station") ? "stations" : h.slice(2).split("/")[0];
+  document.querySelectorAll("[data-nav]").forEach((a) => {
+    a.classList.toggle("active", a.dataset.nav === section);
+    if (a.dataset.nav === section) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
   $("new-btn").hidden = h.startsWith("#/new");
   const trip = h.match(/^#\/trip\/([\w-]+)/);
+  const stn = h.match(/^#\/station\/([A-Za-z]+)/);
   if (!trip) { stopTimers(); state.tripId = null; state.view = null; }
   try {
     if (trip) return await showTripPage(trip[1]);
     if (h.startsWith("#/new")) return renderWizard(h.split("/")[2] || null);
     if (h === "#/about") return renderLanding(false);
+    if (h === "#/check") return await renderCheck();
+    if (h === "#/fog") return await renderFog();
+    if (h === "#/stations") return renderStations();
+    if (stn) return await renderStation(stn[1].toUpperCase());
+    if (h === "#/help/missed") return await renderMissed();
+    if (h === "#/profile") return renderProfile();
     return await renderHome();
   } catch (err) {
     $("view").innerHTML = `<div class="card empty-state">${icon("alert")}<h2>Something went wrong</h2><p>${esc(err.message)}</p><a class="btn" href="#/">${esc(L("all_journeys"))}</a></div>`;
@@ -385,6 +396,8 @@ function renderLanding(full = true) {
 async function renderHome() {
   state.trips = await api("/trips");
   if (!state.trips.length) { renderLanding(true); return; }
+  const next = nextTrip(state.trips);
+  const rest = state.trips.filter((t) => t !== next);
   $("view").innerHTML = `
     <div class="page-head">
       <div><h1>${esc(L("journeys_title"))}</h1><p>${esc(L("journeys_sub"))}</p></div>
@@ -392,7 +405,38 @@ async function renderHome() {
         <a class="btn" href="#/new/demo">${icon("sparkles")}${esc(L("cta_demo"))}</a>
       </div>
     </div>
-    <div class="journey-grid">${state.trips.map(journeyCard).join("")}</div>`;
+    ${next ? nextTripHtml(next) : ""}
+    <div class="quick-links">
+      <a href="#/check">${icon("shield")}<span><strong>${esc(L("nav_check"))}</strong>${esc(L("q_check"))}</span>${icon("chevron-right")}</a>
+      <a href="#/fog">${icon("fog")}<span><strong>${esc(L("nav_fog"))}</strong>${esc(L("q_fog"))}</span>${icon("chevron-right")}</a>
+      <a href="#/help/missed">${icon("lifebuoy")}<span><strong>${esc(L("foot_missed"))}</strong>${esc(L("q_missed"))}</span>${icon("chevron-right")}</a>
+    </div>
+    ${rest.length ? `<div class="section-title sm"><h2>${esc(next ? L("other_journeys") : L("journeys_title"))}</h2></div>
+    <div class="journey-grid">${rest.map(journeyCard).join("")}</div>` : ""}`;
+}
+
+const TERMINAL = new Set(["MISSED", "CONNECTED"]);
+
+function nextTrip(trips) {
+  // The journey to show first: still being watched, live before demo, soonest first.
+  const open = trips.filter((t) => !TERMINAL.has(t.state));
+  open.sort((a, b) => (a.mode === b.mode ? 0 : a.mode === "live" ? -1 : 1) || a.date.localeCompare(b.date));
+  return open[0] || null;
+}
+
+function nextTripHtml(t) {
+  const [from, via, to] = t.route.split(" → ");
+  return `
+    <button class="next-trip st-${esc(t.state)}" data-action="open" data-id="${esc(t.trip_id)}">
+      <span class="nt-signal">${signal(t.state)}</span>
+      <span class="nt-main">
+        <span class="t-kind">${esc(L("next_journey"))} · ${esc(L(t.mode))} · ${esc(niceDate(t.date))}</span>
+        <span class="nt-route">${esc(stationName(from))} ${icon("arrow-right")} ${esc(stationName(to))}</span>
+        <span class="t-via">${esc(L("change_at", stationName(via)))} · <span class="mono">${esc(t.trains.replace(" + ", " → "))}</span></span>
+      </span>
+      <span class="nt-risk"><span class="t-pct">${pct(t.p_miss)}%<small>${esc(L("chance"))}</small></span>${badge(t.state)}</span>
+      <span class="nt-open">${esc(L("open_journey"))}${icon("arrow-right")}</span>
+    </button>`;
 }
 
 function journeyCard(t) {
@@ -417,11 +461,12 @@ function journeyCard(t) {
 
 function newWizard(kind) {
   const lko = state.catalog.corridors.findIndex((c) => c.via === "LKO");
+  const p = profile();
   return {
     step: 1, mode: kind === "live" ? "live" : "demo", corridor: lko >= 0 ? lko : 0, real: false,
     from: "", via: "", to: "", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
     trains: null, conns: null, leg1: null, leg2: null, loading: false, error: "",
-    mobility: "normal", contact: "", sleep: false, scenario: "creeping_delay",
+    mobility: p.mobility, contact: p.contact, sleep: p.sleep, scenario: "creeping_delay",
   };
 }
 
@@ -776,7 +821,8 @@ function renderBackups(v) {
           <div class="b-sub">${hhmm(a.sched_dep)}${a.dep_platform ? ` · pf ${esc(a.dep_platform)}` : ""} · ${esc(L("spare", a.buffer_min))} · ${pct(a.p_miss)}% ${esc(L("chance"))}</div></div>
         <div class="b-times"><strong>${hhmm(a.sched_arr)}</strong>${esc(L("later", a.later_by_min))}</div>
         ${v.trip.made_it ? "<span></span>" : `<button class="btn btn-sm" data-action="switch" data-value="${esc(a.train_no)}|${esc(a.date)}">${icon("swap")}${esc(L("switch"))}</button>`}
-      </div>`).join("")}</div>`;
+      </div>`).join("")}</div>
+    ${["AT_RISK", "LIKELY_MISSED", "MISSED"].includes(s.state) ? `<a class="card-foot-link" href="#/help/missed">${icon("lifebuoy")}${esc(L("missed_link"))}${icon("chevron-right")}</a>` : ""}`;
 }
 
 function renderAccess(v) {
@@ -1042,13 +1088,14 @@ async function onClick(e) {
     case "sim-play": togglePlay(); break;
     case "sim-run": stopPlay(); await simAction({ action: "run" }); break;
     case "sim-reset": stopPlay(); await simAction({ action: "reset", scenario: $("sim-scenario").value }, true); break;
-    default: break;
+    default: await consumerClick(a, val); break;
   }
 }
 
 async function onChange(e) {
   const t = e.target;
   const w = state.wiz;
+  if (await consumerChange(t)) return;
   if (t.id === "w-real") { w.real = t.checked; renderWizard(null); return; }
   if (t.id === "w-sleep") { w.sleep = t.checked; return; }
   if (t.dataset.wiz === "date") { w.date = t.value; return; }
@@ -1072,6 +1119,7 @@ async function onSubmit(e) {
   e.preventDefault();
   const f = e.target;
   if (f.id === "wiz-form") return wizNext();
+  if (consumerSubmit(f)) return undefined;
   if (f.dataset.form === "made-it") {
     const min = f.elements.minutes.value;
     return tripAction("made-it", { transfer_min: min ? Number(min) : null }, L("t_made_it"));
@@ -1161,6 +1209,398 @@ function renderChart(v) {
 function istLabel(ms) {
   // Times are shown in IST regardless of the viewer's time zone.
   return new Date(ms + 330 * 60000).toISOString().slice(11, 16);
+}
+
+// ---- before you travel: check a connection, fog tonight, stations, help, profile -----------------
+
+Object.assign(UI.en, {
+  nav_check: "Check a connection", nav_fog: "Fog tonight", nav_stations: "Stations",
+  tab_journeys: "Journeys", tab_check: "Check", tab_fog: "Fog", tab_stations: "Stations", tab_profile: "Profile",
+  foot_missed: "If you miss a train", foot_about: "About", foot_accuracy: "Our accuracy",
+  next_journey: "Next journey", open_journey: "Open", other_journeys: "Other journeys",
+  q_check: "Before you book, see how often a change fails in fog.", q_fog: "Tonight's forecast at the big junctions.",
+  q_missed: "What to do, step by step.", missed_link: "Missed it? What to do next",
+  // check a connection
+  chk_title: "Check a connection", chk_sub: "Before you book: how often would this change fail on a foggy night?",
+  chk_first: "First train", chk_go: "Check", chk_safe_gap: (s, n) => `At ${s}, give yourself at least ${n} min on a foggy night.`,
+  chk_pick: (t) => `Safest pick: ${t}`, chk_none_safe: "None of these connections is safe on a foggy night. Think about an earlier first train.",
+  chk_fails: (p) => `Fails on ${p}% of foggy nights`, chk_clear: (p) => `${p}% on a clear night`,
+  v_safe: "Safe", v_tight: "Tight", v_risky: "Risky", chk_track: "Watch this", chk_best: "Best pick",
+  chk_note: "Estimated from 4,000 simulated winter nights on sample trains, not from real train history.",
+  chk_empty: "Pick your route and first train, then press Check.",
+  // fog tonight
+  fog_title: "Fog tonight", fog_sub: (a, b) => `Forecast visibility near each station, ${a} to ${b}.`,
+  fog_worst: (t) => `thickest around ${t}`, fog_lowest: (t) => `lowest around ${t}`, fog_window: (a, b) => `Fog from ${a} to ${b}`, fog_none: "No fog expected",
+  fog_yours: "On your journey", fog_unavailable: "The forecast isn't available right now. Check your connection and try again.",
+  fog_legend: "Each block is one hour, 18:00 to 10:00.", fog_note: "A weather forecast, not a promise. Fog can form or lift quickly.",
+  vis: (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`),
+  // stations
+  st_title: "Stations", st_sub: "Change times, help and facilities at the junctions Fog Mode covers.",
+  st_platforms: (n) => `${n} platforms`, st_change: (a, b) => `Change in ${a}–${b} min`,
+  st_changing: "Changing trains here", st_usual: (n) => `Usually ${n} min`, st_range: (a, b) => `Between ${a} and ${b} min with a light bag, depending on the platforms`,
+  st_luggage: (n) => `About ${n} min with heavy luggage`, st_assisted: (n) => `About ${n} min if you need assistance`,
+  st_learned: (n, m) => `${n} travellers told us their change took ${m} min on average.`,
+  st_help: "Help for assisted travel", st_facilities: "While you wait", st_departures: "Departures", st_arrivals: "Arrivals",
+  st_to: "To", st_from: "From", st_time: "Time", st_pf: "Pf", st_fog: "See tonight's fog", st_sample: "Sample info for the demo. Check with station staff.",
+  // missed
+  m_title: "If you miss a train", m_sub: "It happens a lot on foggy nights. Here's what to do, in order.",
+  m_yours: "Your journey", m_yours_d: "Your backup trains are on the journey page. Switch with one tap.",
+  m_steps: [
+    ["Check the next trains", "Open your journey in Fog Mode to see the next trains to your destination and the chance of making each one."],
+    ["Ask at the enquiry counter", "Ask whether you can travel on a later train with your ticket. The rules depend on your ticket and how it was booked, so check before you board."],
+    ["Know your refund options", "If the first train ran very late, you may be able to file a TDR for a refund on IRCTC. Read the current rules there before you decide."],
+    ["Get help if you need it", "Call Rail Madad on 139 for help at the station, including wheelchair and porter assistance."],
+    ["Wait somewhere warm", "Use the waiting room or book a retiring room for a few hours. The station guide lists what's there."],
+    ["Tell your family", "Turn on the family link on your journey so they can see your new arrival time."],
+  ],
+  m_links: "Official links", m_l1: "IRCTC: tickets, TDR and refunds", m_l2: "Rail Madad: help and complaints (139)", m_l3: "NTES: official running status",
+  m_note: "General guidance, not official railway rules. Always check with railway staff.",
+  // profile
+  p_title: "Your profile", p_sub: "Set these once and new journeys start with them.", p_saved: "Saved on this device only.",
+  p_lang: "Language", p_sleep_d: "Start new journeys with sleep mode on.", p_save: "Save", p_clear: "Clear saved details",
+  p_done: "Profile saved", p_cleared: "Saved details cleared",
+});
+Object.assign(UI.hi, {
+  nav_check: "कनेक्शन जाँचें", nav_fog: "आज रात कोहरा", nav_stations: "स्टेशन",
+  tab_journeys: "यात्राएँ", tab_check: "जाँचें", tab_fog: "कोहरा", tab_stations: "स्टेशन", tab_profile: "प्रोफ़ाइल",
+  foot_missed: "ट्रेन छूट जाए तो", foot_about: "परिचय", foot_accuracy: "हमारी सटीकता",
+  next_journey: "अगली यात्रा", open_journey: "खोलें", other_journeys: "दूसरी यात्राएँ",
+  q_check: "बुक करने से पहले देखें कि कोहरे में कनेक्शन कितनी बार छूटता है।", q_fog: "बड़े जंक्शनों पर आज रात का पूर्वानुमान।",
+  q_missed: "क्या करें, क़दम दर क़दम।", missed_link: "ट्रेन छूट गई? आगे क्या करें",
+  chk_title: "कनेक्शन जाँचें", chk_sub: "बुक करने से पहले: कोहरे वाली रात में यह कनेक्शन कितनी बार छूटेगा?",
+  chk_first: "पहली ट्रेन", chk_go: "जाँचें", chk_safe_gap: (s, n) => `${s} पर कोहरे वाली रात में कम से कम ${n} मिनट रखें।`,
+  chk_pick: (t) => `सबसे सुरक्षित: ${t}`, chk_none_safe: "कोहरे वाली रात में इनमें से कोई कनेक्शन सुरक्षित नहीं। पहले वाली ट्रेन के बारे में सोचें।",
+  chk_fails: (p) => `कोहरे वाली ${p}% रातों में छूटता है`, chk_clear: (p) => `साफ़ रात में ${p}%`,
+  v_safe: "सुरक्षित", v_tight: "कम समय", v_risky: "जोखिम", chk_track: "नज़र रखें", chk_best: "सबसे अच्छा",
+  chk_note: "नमूना ट्रेनों पर सर्दियों की 4,000 सिम्युलेटेड रातों से अनुमान, असली ट्रेन इतिहास से नहीं।",
+  chk_empty: "रूट और पहली ट्रेन चुनें, फिर जाँचें दबाएँ।",
+  fog_title: "आज रात कोहरा", fog_sub: (a, b) => `हर स्टेशन के पास अनुमानित दृश्यता, ${a} से ${b} तक।`,
+  fog_worst: (t) => `सबसे घना लगभग ${t} पर`, fog_lowest: (t) => `सबसे कम लगभग ${t} पर`, fog_window: (a, b) => `${a} से ${b} तक कोहरा`, fog_none: "कोहरे की उम्मीद नहीं",
+  fog_yours: "आपकी यात्रा में", fog_unavailable: "अभी पूर्वानुमान उपलब्ध नहीं। नेटवर्क जाँचें और फिर कोशिश करें।",
+  fog_legend: "हर खाना एक घंटा है, 18:00 से 10:00 तक।", fog_note: "यह मौसम का पूर्वानुमान है, वादा नहीं। कोहरा जल्दी बन या छँट सकता है।",
+  vis: (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} किमी` : `${m} मीटर`),
+  st_title: "स्टेशन", st_sub: "Fog Mode वाले जंक्शनों पर ट्रेन बदलने का समय, सहायता और सुविधाएँ।",
+  st_platforms: (n) => `${n} प्लेटफ़ॉर्म`, st_change: (a, b) => `बदलने में ${a}–${b} मिनट`,
+  st_changing: "यहाँ ट्रेन बदलना", st_usual: (n) => `आमतौर पर ${n} मिनट`, st_range: (a, b) => `हल्के सामान के साथ, प्लेटफ़ॉर्म के हिसाब से ${a} से ${b} मिनट`,
+  st_luggage: (n) => `भारी सामान के साथ लगभग ${n} मिनट`, st_assisted: (n) => `सहायता की ज़रूरत हो तो लगभग ${n} मिनट`,
+  st_learned: (n, m) => `${n} यात्रियों ने बताया कि उन्हें औसतन ${m} मिनट लगे।`,
+  st_help: "सहायता वाली यात्रा के लिए", st_facilities: "इंतज़ार के दौरान", st_departures: "प्रस्थान", st_arrivals: "आगमन",
+  st_to: "कहाँ तक", st_from: "कहाँ से", st_time: "समय", st_pf: "प्लेटफ़ॉर्म", st_fog: "आज रात का कोहरा देखें", st_sample: "डेमो के लिए नमूना जानकारी। स्टेशन स्टाफ़ से पुष्टि करें।",
+  m_title: "ट्रेन छूट जाए तो", m_sub: "कोहरे वाली रातों में ऐसा अक्सर होता है। क्रम से ये करें।",
+  m_yours: "आपकी यात्रा", m_yours_d: "दूसरी ट्रेनें यात्रा वाले पेज पर हैं। एक टैप में बदलें।",
+  m_steps: [
+    ["अगली ट्रेनें देखें", "Fog Mode में अपनी यात्रा खोलें: मंज़िल की अगली ट्रेनें और कितना समय बचा है, वहाँ दिखेगा।"],
+    ["पूछताछ काउंटर पर पूछें", "पूछें कि क्या आप इसी टिकट पर बाद की ट्रेन से जा सकते हैं। नियम टिकट और बुकिंग पर निर्भर हैं, इसलिए चढ़ने से पहले पुष्टि करें।"],
+    ["रिफ़ंड के विकल्प जानें", "अगर पहली ट्रेन बहुत देर से चली, तो शायद IRCTC पर TDR भरकर रिफ़ंड मिल सके। फ़ैसले से पहले वहाँ मौजूदा नियम पढ़ें।"],
+    ["ज़रूरत हो तो मदद लें", "स्टेशन पर मदद के लिए Rail Madad 139 पर कॉल करें, व्हीलचेयर और कुली सहायता भी।"],
+    ["गरम जगह पर इंतज़ार करें", "प्रतीक्षालय इस्तेमाल करें या कुछ घंटों के लिए रिटायरिंग रूम बुक करें। स्टेशन गाइड में सब लिखा है।"],
+    ["परिवार को बताएँ", "यात्रा पर परिवार के लिए लिंक चालू करें, ताकि वे पहुँचने का नया समय देख सकें।"],
+  ],
+  m_links: "आधिकारिक लिंक", m_l1: "IRCTC: टिकट, TDR और रिफ़ंड", m_l2: "Rail Madad: मदद और शिकायत (139)", m_l3: "NTES: आधिकारिक रनिंग स्टेटस",
+  m_note: "सामान्य मार्गदर्शन, रेलवे के आधिकारिक नियम नहीं। हमेशा रेलवे स्टाफ़ से पुष्टि करें।",
+  p_title: "आपकी प्रोफ़ाइल", p_sub: "एक बार भरें, हर नई यात्रा इन्हीं से शुरू होगी।", p_saved: "सिर्फ़ इसी डिवाइस पर सहेजा जाता है।",
+  p_lang: "भाषा", p_sleep_d: "नई यात्राएँ स्लीप मोड चालू के साथ शुरू करें।", p_save: "सहेजें", p_clear: "सहेजी जानकारी मिटाएँ",
+  p_done: "प्रोफ़ाइल सहेजी गई", p_cleared: "सहेजी जानकारी मिट गई",
+});
+
+const PROFILE_KEY = "fogmode-profile";
+
+function profile() {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}") || {}; } catch (_) { p = {}; }
+  return { contact: typeof p.contact === "string" ? p.contact : "", mobility: ["normal", "luggage", "assisted"].includes(p.mobility) ? p.mobility : "normal", sleep: !!p.sleep };
+}
+
+const pageHead = (title, sub, extra = "") => `<div class="page-head"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${extra}</div>`;
+const mobLabel = (m) => L(`mob_${m}`);
+const VERDICT_ST = { safe: "ON_TRACK", tight: "WATCH", risky: "LIKELY_MISSED" };
+
+// -- check a connection ---------------------------------------------------------------------------
+
+function newCheck() {
+  const lko = state.catalog.corridors.findIndex((c) => c.via === "LKO");
+  return { corridor: lko >= 0 ? lko : 0, date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    leg1: null, mobility: profile().mobility, trains: null, result: null, loading: false, error: "" };
+}
+
+async function renderCheck() {
+  if (!state.chk) { state.chk = newCheck(); await chkLoadTrains(false); }
+  drawCheck();
+}
+
+async function chkLoadTrains(draw = true) {
+  const k = state.chk, c = state.catalog.corridors[k.corridor];
+  k.trains = null; k.result = null;
+  if (draw) drawCheck();
+  try { k.trains = await api(`/trains?from=${c.from}&via=${c.via}&date=${k.date}`); } catch (err) { k.trains = []; k.error = err.message; }
+  if (!k.trains.some((t) => t.train_no === k.leg1)) k.leg1 = (k.trains.find((t) => t.train_no === "92411") || k.trains.find((t) => t.sched_dep.slice(11, 13) >= "19") || k.trains[0] || {}).train_no || null;
+  if (draw) drawCheck();
+}
+
+async function chkRun() {
+  const k = state.chk, c = state.catalog.corridors[k.corridor];
+  if (!k.leg1) return;
+  k.loading = true; k.error = ""; drawCheck();
+  try {
+    k.result = await api(`/check?from=${c.from}&via=${c.via}&to=${c.to}&date=${k.date}&leg1_train=${k.leg1}&mobility=${k.mobility}`);
+  } catch (err) { k.error = err.message; }
+  k.loading = false;
+  drawCheck();
+  const r = $("chk-result");
+  if (r && k.result) r.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function drawCheck() {
+  const k = state.chk;
+  const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
+  const trains = k.trains == null ? `<select class="input" disabled><option>…</option></select>`
+    : `<select class="input" id="chk-leg1">${k.trains.map((t) => opt(t.train_no, `${t.train_no} ${t.train_name} · ${hhmm(t.sched_dep)} → ${hhmm(t.sched_arr)}`, t.train_no === k.leg1)).join("")}</select>`;
+  $("view").innerHTML = `
+    ${pageHead(L("chk_title"), L("chk_sub"))}
+    <form class="card card-pad check-form" data-form="check">
+      <label class="field"><span>${esc(L("route"))}</span><select class="input" id="chk-corridor">${state.catalog.corridors.map((c, i) =>
+        opt(i, `${stationName(c.from)} → ${stationName(c.to)}`, i === k.corridor)).join("")}</select></label>
+      <label class="field"><span>${esc(L("date"))}</span><input type="date" class="input" id="chk-date" value="${esc(k.date)}"></label>
+      <label class="field wide"><span>${esc(L("chk_first"))}</span>${trains}</label>
+      <label class="field"><span>${esc(L("travelling"))}</span><select class="input" id="chk-mob">${["normal", "luggage", "assisted"].map((m) => opt(m, mobLabel(m), m === k.mobility)).join("")}</select></label>
+      <button type="submit" class="btn btn-primary" ${k.loading || !k.leg1 ? "disabled" : ""}>${icon("shield")}${esc(L("chk_go"))}</button>
+    </form>
+    <p class="form-error" role="alert">${esc(k.error)}</p>
+    <div id="chk-result">${k.result ? checkResultHtml(k.result) : k.loading ? `<div class="skeleton" style="height:260px"></div>` : `<div class="notice">${icon("info")}${esc(L("chk_empty"))}</div>`}</div>`;
+}
+
+function checkResultHtml(r) {
+  const best = r.options.find((o) => o.train_no === r.recommended);
+  const via = stationName(r.station.code);
+  return `
+    <section class="check-summary ${best ? "ok" : "bad"}">
+      ${signal(best ? "ON_TRACK" : "LIKELY_MISSED")}
+      <div><div class="headline">${esc(L("chk_safe_gap", via, r.safe_gap_min))}</div>
+        <div class="subline">${best ? esc(L("chk_pick", `${best.train_no} ${best.train_name}, ${hhmm(best.sched_dep)}`)) : esc(L("chk_none_safe"))}</div></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>${icon("train")}${esc(L("conn_from", via, stationName(r.options[0] ? r.options[0].to_code : "")))}</h2>
+        <span class="muted small">${esc(L("first_from", stationName(r.leg1.from_code)))}: ${esc(r.leg1.train_no)} · ${hhmm(r.leg1.sched_arr)}</span></div>
+      <div class="check-list">${r.options.map((o) => {
+        const p = Math.round(o.p_fog * 100), st = VERDICT_ST[o.verdict];
+        const pTxt = (x) => (x > 0 && x < 0.005 ? "<1" : String(Math.round(x * 100)));
+        return `
+        <div class="check-row v-${o.verdict} ${o.train_no === r.recommended ? "best" : ""}">
+          <div class="cr-train"><span class="t-no">${esc(o.train_no)}</span> <strong>${esc(o.train_name)}</strong>
+            ${o.train_no === r.recommended ? `<span class="chip accent">${icon("check")}${esc(L("chk_best"))}</span>` : ""}
+            <span class="cr-times">${hhmm(o.sched_dep)} → ${hhmm(o.sched_arr)}${o.dep_platform ? ` · pf ${esc(o.dep_platform)}` : ""} · ${esc(L("gap", o.gap_min))}</span></div>
+          <div class="cr-meter">
+            <div class="meter" role="img" aria-label="${esc(L("chk_fails", pTxt(o.p_fog)))}"><span style="width:${Math.max(p, 1)}%"></span></div>
+            <div class="cr-p"><strong>${esc(L("chk_fails", pTxt(o.p_fog)))}</strong><span>${esc(L("chk_clear", pTxt(o.p_clear)))}</span></div>
+          </div>
+          <div class="cr-end">
+            <span class="badge st-${st}"><span class="lamp"></span>${esc(L(`v_${o.verdict}`))}</span>
+            <button type="button" class="btn btn-sm" data-action="chk-track" data-value="${esc(o.train_no)}|${esc(o.date)}">${icon("eye")}${esc(L("chk_track"))}</button>
+          </div>
+        </div>`;
+      }).join("")}</div>
+    </section>
+    <p class="muted small">${esc(L("chk_note"))}</p>`;
+}
+
+function chkTrack(val) {
+  // Hand the chosen pair to the journey wizard, at the alerts step.
+  const k = state.chk, r = k.result;
+  const w = newWizard("live");
+  Object.assign(w, { corridor: k.corridor, date: k.date, trains: k.trains, conns: r.options, leg1: k.leg1, leg2: val, mobility: k.mobility, step: 3 });
+  state.wiz = w;
+  location.hash = "#/new";
+}
+
+// -- fog tonight ---------------------------------------------------------------------------------
+
+async function renderFog() {
+  $("view").innerHTML = `${pageHead(L("fog_title"), "")}<div class="skeleton" style="height:320px"></div>`;
+  const [fog, trips] = await Promise.all([api("/fog"), api("/trips").catch(() => [])]);
+  const mine = new Set();
+  trips.filter((t) => !TERMINAL.has(t.state)).forEach((t) => t.route.split(" → ").forEach((c) => mine.add(c)));
+  const fogLbl = (l) => L(`fog_${l.replace(" ", "_")}`);
+  const rows = fog.stations.map((s) => {
+    const name = state.lang === "hi" && s.name_hi ? s.name_hi : s.name;
+    if (!s.available) return `<div class="fog-row"><div class="fr-name"><a href="#/station/${esc(s.code)}">${esc(name)}</a><span class="code">${esc(s.code)}</span></div><div class="muted small">–</div></div>`;
+    const st = { "dense fog": "LIKELY_MISSED", fog: "AT_RISK", mist: "WATCH", clear: "ON_TRACK" }[s.worst.label];
+    return `
+      <div class="fog-row">
+        <div class="fr-name"><a href="#/station/${esc(s.code)}">${esc(name)}</a><span class="code">${esc(s.code)}</span>
+          ${mine.has(s.code) ? `<span class="chip accent">${icon("train")}${esc(L("fog_yours"))}</span>` : ""}</div>
+        <div class="fr-worst"><span class="badge st-${st}"><span class="lamp"></span>${esc(fogLbl(s.worst.label))}</span>
+          <span class="mono">${esc(L("vis", s.worst.visibility_m))}</span><span class="muted small">${esc(L(s.worst.label === "clear" ? "fog_lowest" : "fog_worst", hhmm(s.worst.time)))}</span></div>
+        <div class="fr-strip" aria-label="${esc(s.fog_from ? L("fog_window", hhmm(s.fog_from), hhmm(s.fog_until)) : L("fog_none"))}">
+          ${s.hours.map((h) => `<i class="fv-${h.label.replace(" ", "-")}" title="${esc(`${hhmm(h.time)} · ${fogLbl(h.label)} · ${L("vis", h.visibility_m)}`)}"></i>`).join("")}</div>
+        <div class="fr-window small">${esc(s.fog_from ? L("fog_window", hhmm(s.fog_from), hhmm(s.fog_until)) : L("fog_none"))}</div>
+      </div>`;
+  }).join("");
+  $("view").innerHTML = `
+    ${pageHead(L("fog_title"), L("fog_sub", hhmm(fog.from), hhmm(fog.until)))}
+    ${fog.available ? `
+      <section class="card fog-card">
+        <div class="fog-legend small"><span>${esc(L("fog_legend"))}</span>
+          ${["clear", "mist", "fog", "dense fog"].map((l) => `<span class="lg"><i class="fv-${l.replace(" ", "-")}"></i>${esc(fogLbl(l))}</span>`).join("")}</div>
+        ${rows}
+      </section>
+      <p class="muted small">${esc(L("fog_note"))} <span class="attribution">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</span></p>`
+      : `<div class="notice warn">${icon("wifi-off")}${esc(L("fog_unavailable"))}</div>`}`;
+}
+
+// -- stations ------------------------------------------------------------------------------------
+
+function renderStations() {
+  const list = state.catalog.stations;
+  $("view").innerHTML = `
+    ${pageHead(L("st_title"), L("st_sub"))}
+    <div class="station-grid">${list.map((s) => `
+      <a class="station-card" href="#/station/${esc(s.code)}">
+        <span class="sc-code">${esc(s.code)}</span>
+        <span class="sc-name">${esc(stationName(s.code))}</span>
+        <span class="sc-meta">${esc(L("st_platforms", s.platforms))} · ${esc(L("st_change", s.transfer_min, s.transfer_max))}</span>
+        ${icon("chevron-right")}
+      </a>`).join("")}</div>
+    <p class="muted small">${esc(L("st_sample"))}</p>`;
+}
+
+async function renderStation(code) {
+  $("view").innerHTML = `<div class="skeleton" style="height:360px"></div>`;
+  const v = await api(`/stations/${code}`);
+  const s = v.station;
+  const list = (items) => `<ul class="why-list">${items.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+  const table = (rows, otherLabel) => `<div class="table-scroll"><table class="table"><thead><tr><th>${esc(L("st_time"))}</th><th>Train</th><th>${esc(otherLabel)}</th><th>${esc(L("st_pf"))}</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td class="mono">${esc(r.time)}</td><td><span class="mono">${esc(r.train_no)}</span> ${esc(r.name)}</td><td>${esc(stationName(r.station))}</td><td class="mono">${esc(r.platform || "–")}</td></tr>`).join("")}</tbody></table></div>`;
+  $("view").innerHTML = `
+    <div class="trip-head">
+      <div>
+        <a class="back" href="#/stations">${icon("arrow-left")}${esc(L("st_title"))}</a>
+        <h1>${esc(stationName(s.code))} <span class="code-tag">${esc(s.code)}</span></h1>
+        <div class="meta"><span>${esc(L("st_platforms", s.platforms))}</span><span>·</span><a href="#/fog">${icon("fog")} ${esc(L("st_fog"))}</a></div>
+      </div>
+    </div>
+    <div class="station-layout">
+      <div class="stack-lg">
+        <section class="card">
+          <div class="card-head"><h2>${icon("swap")}${esc(L("st_changing"))}</h2></div>
+          <div class="card-body">
+            <div class="stats three">
+              <div><div class="k">${esc(L("mob_normal"))}</div><div class="v">${s.transfer_typical}<small>${esc(L("min"))}</small></div></div>
+              <div><div class="k">${esc(L("mob_luggage"))}</div><div class="v">${Math.round(s.transfer_typical * 1.3)}<small>${esc(L("min"))}</small></div></div>
+              <div><div class="k">${esc(L("mob_assisted"))}</div><div class="v">${Math.round(s.transfer_typical * 1.6)}<small>${esc(L("min"))}</small></div></div>
+            </div>
+            <p class="muted small" style="margin-top:12px">${esc(L("st_range", s.transfer_min, s.transfer_max))}.${v.learned ? ` ${esc(L("st_learned", v.learned.reports, v.learned.mean_min))}` : ""}</p>
+          </div>
+        </section>
+        ${s.facilities ? `<section class="card"><div class="card-head"><h2>${icon("clock")}${esc(L("st_facilities"))}</h2><span class="muted small">${esc(L("st_sample"))}</span></div>
+          <div class="card-body">${list(s.facilities[state.lang] || s.facilities.en)}</div></section>` : ""}
+        ${s.access ? `<section class="card"><div class="card-head"><h2>${icon("access")}${esc(L("st_help"))}</h2><span class="muted small">${esc(L("st_sample"))}</span></div>
+          <div class="card-body">${list(s.access[state.lang] || s.access.en)}</div></section>` : ""}
+      </div>
+      <div class="stack-lg">
+        ${v.departures.length ? `<section class="card"><div class="card-head"><h2>${icon("train")}${esc(L("st_departures"))}</h2><span class="muted small">${esc(L("sample_pill"))}</span></div>${table(v.departures, L("st_to"))}</section>` : ""}
+        ${v.arrivals.length ? `<section class="card"><div class="card-head"><h2>${icon("train")}${esc(L("st_arrivals"))}</h2><span class="muted small">${esc(L("sample_pill"))}</span></div>${table(v.arrivals, L("st_from"))}</section>` : ""}
+      </div>
+    </div>`;
+}
+
+// -- if you miss a train -------------------------------------------------------------------------
+
+async function renderMissed() {
+  const trips = await api("/trips").catch(() => []);
+  const hit = trips.find((t) => ["AT_RISK", "LIKELY_MISSED", "MISSED"].includes(t.state) && t.mode === "live")
+    || trips.find((t) => ["AT_RISK", "LIKELY_MISSED", "MISSED"].includes(t.state));
+  const links = [["https://www.irctc.co.in/", L("m_l1")], ["https://railmadad.indianrailways.gov.in/", L("m_l2")], ["https://enquiry.indianrail.gov.in/mntes/", L("m_l3")]];
+  $("view").innerHTML = `
+    <div class="narrow">
+      ${pageHead(L("m_title"), L("m_sub"))}
+      ${hit ? `<button class="next-trip compact st-${esc(hit.state)}" data-action="open" data-id="${esc(hit.trip_id)}">
+          <span class="nt-signal">${signal(hit.state)}</span>
+          <span class="nt-main"><span class="t-kind">${esc(L("m_yours"))}</span>
+            <span class="nt-route">${esc(stationName(hit.route.split(" → ")[0]))} ${icon("arrow-right")} ${esc(stationName(hit.route.split(" → ")[2]))}</span>
+            <span class="t-via">${esc(L("m_yours_d"))}</span></span>
+          <span class="nt-open">${esc(L("open_journey"))}${icon("arrow-right")}</span></button>` : ""}
+      <ol class="steps vertical">${L("m_steps").map(([t, d], i) => `<li><span class="n">${i + 1}</span><div><h3>${esc(t)}</h3><p>${esc(d)}</p></div></li>`).join("")}</ol>
+      <section class="card">
+        <div class="card-head"><h2>${icon("external")}${esc(L("m_links"))}</h2></div>
+        <div class="link-list">${links.map(([u, t]) => `<a href="${u}" target="_blank" rel="noopener">${esc(t)}<span class="muted small">${esc(u.replace("https://", "").replace(/\/$/, ""))}</span>${icon("external")}</a>`).join("")}</div>
+      </section>
+      <p class="muted small">${esc(L("m_note"))}</p>
+    </div>`;
+}
+
+// -- profile -------------------------------------------------------------------------------------
+
+function renderProfile() {
+  const p = state.profileDraft || profile();
+  state.profileDraft = p;
+  $("view").innerHTML = `
+    <div class="narrow">
+      ${pageHead(L("p_title"), L("p_sub"))}
+      <form class="card card-pad stack-lg" data-form="profile" autocomplete="off">
+        <div class="field"><span class="field-label">${esc(L("p_lang"))}</span>
+          <div class="choice-grid" role="radiogroup">
+            ${choice("prof-lang", "en", state.lang === "en", "globe", "English", null)}
+            ${choice("prof-lang", "hi", state.lang === "hi", "globe", "हिन्दी", null)}
+          </div></div>
+        <label class="field"><span>${esc(L("contact"))}</span>
+          <input class="input" type="text" id="prof-contact" value="${esc(p.contact)}" placeholder="${esc(L("contact_ph"))}" inputmode="email">
+          <span class="hint">${esc(L("contact_hint"))}</span></label>
+        <div class="field"><span class="field-label">${esc(L("travelling"))}</span>
+          <div class="choice-grid" role="radiogroup">
+            ${choice("prof-mob", "normal", p.mobility === "normal", "bag", L("mob_normal"), L("mob_normal_sub"))}
+            ${choice("prof-mob", "luggage", p.mobility === "luggage", "luggage", L("mob_luggage"), L("mob_luggage_sub"))}
+            ${choice("prof-mob", "assisted", p.mobility === "assisted", "access", L("mob_assisted"), L("mob_assisted_sub"))}
+          </div></div>
+        <label class="switch"><input type="checkbox" id="prof-sleep" ${p.sleep ? "checked" : ""}>
+          <span class="switch-text"><strong>${esc(L("sleep_t"))}</strong><span>${esc(L("p_sleep_d"))}</span></span></label>
+        <div class="wizard-nav">
+          <button type="button" class="btn btn-ghost" data-action="prof-clear">${icon("trash")}${esc(L("p_clear"))}</button>
+          <button type="submit" class="btn btn-primary">${icon("check")}${esc(L("p_save"))}</button>
+        </div>
+        <p class="muted small">${icon("info")} ${esc(L("p_saved"))}</p>
+      </form>
+    </div>`;
+}
+
+async function consumerClick(a, val) {
+  switch (a) {
+    case "chk-track": chkTrack(val); return true;
+    case "prof-mob":
+      state.profileDraft.contact = $("prof-contact").value;
+      state.profileDraft.mobility = val;
+      renderProfile();
+      return true;
+    case "prof-lang":
+      state.profileDraft.contact = $("prof-contact").value;
+      if (val !== state.lang) await toggleLang();
+      return true;
+    case "prof-clear":
+      localStorage.removeItem(PROFILE_KEY); state.profileDraft = null; toast(L("p_cleared")); renderProfile(); return true;
+    default: return false;
+  }
+}
+
+async function consumerChange(t) {
+  const k = state.chk;
+  if (t.id === "chk-corridor") { k.corridor = Number(t.value); await chkLoadTrains(); return true; }
+  if (t.id === "chk-date") { k.date = t.value; await chkLoadTrains(); return true; }
+  if (t.id === "chk-leg1") { k.leg1 = t.value; k.result = null; drawCheck(); return true; }
+  if (t.id === "chk-mob") { k.mobility = t.value; if (k.result) await chkRun(); return true; }
+  if (t.id === "prof-sleep") { state.profileDraft.sleep = t.checked; return true; }
+  return false;
+}
+
+function consumerSubmit(f) {
+  if (f.dataset.form === "check") { chkRun(); return true; }
+  if (f.dataset.form === "profile") {
+    const p = { ...state.profileDraft, contact: $("prof-contact").value.trim() };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+    state.profileDraft = null;
+    toast(L("p_done"));
+    renderProfile();
+    return true;
+  }
+  return false;
 }
 
 init().catch((err) => {

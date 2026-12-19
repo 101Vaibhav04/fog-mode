@@ -5,6 +5,9 @@ Routes (all JSON):
   GET    /api/catalog
   GET    /api/trains?from=&via=&date=                     leg 1 options
   GET    /api/connections?from=&via=&to=&date=&leg1_train= leg 2 options
+  GET    /api/check?from=&via=&to=&date=&leg1_train=&mobility=  how often each connection fails in fog
+  GET    /api/fog                  tonight's fog forecast at every station
+  GET    /api/stations/{code}      station guide: help, change times, trains
   GET    /api/trips[?mode=demo|live]
   POST   /api/trips
   GET    /api/trips/{id}
@@ -58,6 +61,20 @@ def _connections(svc, params, qs, body):
     _need(qs, "from", "via", "to", "date", "leg1_train")
     return 200, service.leg2_options(svc, qs["from"], qs["via"], qs["to"], qs["date"], qs["leg1_train"],
                                      qs.get("source"))
+
+
+def _check(svc, params, qs, body):
+    _need(qs, "from", "via", "to", "date", "leg1_train")
+    return 200, service.check_connection(svc, qs["from"], qs["via"], qs["to"], qs["date"], qs["leg1_train"],
+                                         qs.get("mobility") or "normal", qs.get("source"))
+
+
+def _fog(svc, params, qs, body):
+    return 200, service.fog_tonight(svc)
+
+
+def _station(svc, params, qs, body):
+    return 200, service.station_view(svc, params["code"])
 
 
 def _list_trips(svc, params, qs, body):
@@ -140,6 +157,9 @@ ROUTES: list[Route] = [
     ("GET", re.compile(r"^/api/catalog$"), _catalog),
     ("GET", re.compile(r"^/api/trains$"), _trains),
     ("GET", re.compile(r"^/api/connections$"), _connections),
+    ("GET", re.compile(r"^/api/check$"), _check),
+    ("GET", re.compile(r"^/api/fog$"), _fog),
+    ("GET", re.compile(r"^/api/stations/(?P<code>[A-Za-z]{2,6})$"), _station),
     ("GET", re.compile(r"^/api/trips$"), _list_trips),
     ("POST", re.compile(r"^/api/trips$"), _create_trip),
     ("GET", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _get_trip),

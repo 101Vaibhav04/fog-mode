@@ -40,6 +40,26 @@ def access(lifts: tuple[int, ...]) -> dict:
     }
 
 
+# Where to wait out a long change. SAMPLE text for the demo, like the help above.
+# (waiting room platform, food court platform, cloak room platform)
+FACILITIES = {"NDLS": (1, 16, 1), "LKO": (1, 1, 1), "GKP": (1, 2, 1), "CNB": (1, 1, 1), "PRYJ": (1, 6, 1)}
+
+
+def facilities(waiting: int, food: int, cloak: int) -> dict:
+    return {
+        "en": [f"Heated waiting room on platform {waiting}, open all night.",
+               f"Food court on platform {food}; tea stalls on most platforms.",
+               f"Cloak room on platform {cloak} for bags during a long wait.",
+               "Retiring rooms can be booked for a few hours on IRCTC.",
+               "Prepaid auto and taxi stand outside the main entrance."],
+        "hi": [f"प्लेटफ़ॉर्म {waiting} पर गरम प्रतीक्षालय, पूरी रात खुला।",
+               f"प्लेटफ़ॉर्म {food} पर फ़ूड कोर्ट; ज़्यादातर प्लेटफ़ॉर्म पर चाय की दुकानें।",
+               f"लंबे इंतज़ार में सामान के लिए प्लेटफ़ॉर्म {cloak} पर क्लोक रूम।",
+               "रिटायरिंग रूम कुछ घंटों के लिए IRCTC पर बुक कर सकते हैं।",
+               "मुख्य द्वार के बाहर प्रीपेड ऑटो और टैक्सी स्टैंड।"],
+    }
+
+
 STATIONS = [
     # code, name, transfer min / typical / max (minutes to change platforms), platforms, approx. lat / lng
     # (the station names and coordinates are real, for the fog forecast; trains and timings are invented)
@@ -137,6 +157,7 @@ def build() -> dict:
                 "lng": lng,
                 "name_hi": NAMES_HI[c],
                 "access": access(LIFTS[c]),
+                "facilities": facilities(*FACILITIES[c]),
             }
             for c, n, a, b, x, p, lat, lng in STATIONS
         ],

@@ -49,6 +49,16 @@ sudden stops, blackouts, wrong crowd reports), not observed journeys.
 | 13 | **Assisted travel** | Earlier alerts, more change time, and station access notes (lifts, ramps, Rail Madad 139) |
 | 14 | **Cost per journey** | Counts every AWS operation one journey needs, priced from list prices: an estimate |
 
+### Before you travel
+
+| Page | What it does |
+|---|---|
+| **Check a connection** | Before you book: how often each second train is missed on a foggy night (and a clear one), the minimum safe gap at the change station, and the safest pick. Estimated from 4,000 simulated winter nights, and labelled as such |
+| **Fog tonight** | Real Open-Meteo visibility forecast, 18:00 to 10:00, at every station Fog Mode covers, thickest fog first; stations on your journeys are marked |
+| **Stations** | Change times (light bag, heavy luggage, assistance), help for assisted travel, where to wait, and the trains through each station (sample info) |
+| **If you miss a train** | Step-by-step help, your backup trains, and links to IRCTC, Rail Madad (139) and NTES. General guidance, not railway rules |
+| **Profile** | Language, alert contact, luggage or assistance, and sleep mode, saved on the device and used for every new journey |
+
 ---
 
 ## The hard part, and how Fog Mode handles it
@@ -218,6 +228,9 @@ Demo trips use a private feed key (`…#SIM#<trip id>`), so simulated reports ne
 | GET | `/api/share/{token}` | the read-only family view |
 | GET | `/api/scoreboard` | Fog Mode vs naive, calibration, forecast effect |
 | GET | `/api/cost` | estimated AWS cost of one journey |
+| GET | `/api/check?from=&via=&to=&date=&leg1_train=&mobility=` | how often each connection is missed in fog, safe gap, safest pick |
+| GET | `/api/fog` | tonight's visibility forecast at every station |
+| GET | `/api/stations/{code}` | station guide: change times, help, facilities, trains |
 | GET | `/api/railradar` | real trains on or off, requests left this month |
 
 `/api/trains` and `/api/connections` take `&source=railradar` for real trains.
@@ -236,6 +249,7 @@ src/fogmode/
   timetable.py       timetable lookups;  data/timetable.json (sample data)
   railradar.py       optional real trains (RailRadar client, cache, request budget)
   weather.py         Open-Meteo visibility forecast
+  planner.py         before you travel: connection check, fog tonight
   i18n.py            English and Hindi messages, SMS length limits
   evaluation.py      scoreboard and calibration:  python -m fogmode.evaluation
   cost.py            AWS cost estimate:           python -m fogmode.cost
@@ -243,7 +257,7 @@ src/fogmode/
   replay.py          CLI: python -m fogmode.replay <scenario>
 web/                 app, compare and share pages, service worker (no framework, no build step)
 scripts/             make_sample_timetable.py, make_icons.py
-tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost
+tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost, planner
 ```
 
 ## Status
