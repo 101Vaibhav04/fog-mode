@@ -51,6 +51,7 @@ class Evaluation:
     headline: str
     explanation: list[str] = field(default_factory=list)
     alternatives: list[dict[str, Any]] = field(default_factory=list)
+    decision: str = ""
 
     def snapshot(self) -> dict[str, Any]:
         a = self.arrival
@@ -77,6 +78,7 @@ class Evaluation:
             "minutes_to_connection": round(self.minutes_to_connection),
             "deadline_close": self.deadline_close,
             "alert_kind": self.alert_kind,
+            "decision": self.decision,
             "headline": self.headline,
             "explanation": list(self.explanation),
             "alternatives": list(self.alternatives),
@@ -155,6 +157,7 @@ def evaluate(
         state, held = next_state(prev_state, p, arr.confident, deadline_close, params)
 
     alert = decide_alert(prev_state, state, last_alerts, risk_alert_active, now, params)
+    suppressed = alert is None and decide_alert(prev_state, state, {}, risk_alert_active, now, params)
 
     alts: list[dict[str, Any]] = []
     if state not in (State.ON_TRACK, State.CONNECTED):
@@ -182,7 +185,39 @@ def evaluate(
         alternatives=alts,
     )
     ev.explanation = explain(ev, leg1, leg2, station, mobility, params)
+    ev.decision = decision_reason(ev, suppressed or None, params)
     return ev
+
+
+def decision_reason(ev: Evaluation, suppressed: str | None, params: Params) -> str:
+    """One line saying what this check decided and why (the decision timeline)."""
+    a = ev.arrival
+    pct = f"{ev.p_miss * 100:.0f}%"
+    quality = ""
+    if a.conflicting:
+        quality = " · reports disagree"
+    elif a.staleness_min is not None and a.staleness_min > params.fresh_min and not a.arrived:
+        quality = f" · last update {a.staleness_min:.0f} min old"
+    elif a.running_without_data:
+        quality = " · no running status yet"
+
+    if ev.alert_kind:
+        if ev.state in State.TERMINAL:
+            return f"Alert sent: {ev.alert_kind} (journey outcome)"
+        why = "fresh data" if a.confident else "decision deadline reached despite patchy data"
+        return f"Alert sent: {ev.alert_kind} at {pct} ({why})"
+    if suppressed:
+        return f"Suppressed {suppressed}: the same alert went out less than {params.cooldown_min:.0f} min ago"
+    if ev.held:
+        cause = quality[3:] if quality else "only one unconfirmed report"
+        return f"Held at {pct}: {cause}; waiting for confirmation or the decision deadline"
+    if ev.state != ev.prev_state:
+        if ev.state in State.TERMINAL:
+            return f"Journey outcome: {ev.state}"
+        if State.level(ev.state) > State.level(ev.prev_state):
+            return f"Raised to {ev.state} at {pct} (shown in the app; no alert at this level){quality}"
+        return f"Lowered to {ev.state} at {pct}{quality}"
+    return f"No change: {ev.state} at {pct}{quality}"
 
 
 def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: str, params: Params) -> list[str]:

@@ -139,6 +139,17 @@ The engine is pure Python and unit-tested against six scenarios: on-time, slowly
 - [ ] Least-privilege IAM, a DLQ on the evaluator, DynamoDB TTL
 - **Done when:** the deployed URL, plus a scenario, delivers a real email alert, and the console shows the events, items and logs.
 
+### Phase 6b: Real train data via RailRadar (≈3–4 h; DEFERRED, start only after Phase 6 or when asked)
+Why: no free official source exists. RailRadar's free plan (500 requests/month, 30/min, non-commercial use, showing data in your own app allowed) is the best fit. Its live positions are crowdsourced GPS, so the app must label the data "unofficial", never "official". RailCore is the fallback: free plan for personal projects, plus a free 6-month upgrade for students and open-source projects on request.
+- [ ] You: sign up for a free RailRadar key; put `RAILRADAR_API_KEY` in a local `.env` (git-ignored, never committed: the repo is public)
+- [ ] RailRadar data source: `GET /v1/trains/between/{from}/{to}`, `GET /v1/trains/{number}` (schedule and platforms), `GET /v1/trains/{number}/live?date=` (delay at each stop) → existing `TrainStatusUpdated` events
+- [ ] Live mode: any station pair, real first trains and connections, real platforms; demo mode keeps the sample data and fog simulator
+- [ ] Stay inside the free quota: check every 15 min only while a trip is in progress (≈40 requests per overnight trip); a request counter stops at 450/month and the UI shows what's left
+- [ ] Fetch on demand with a short, git-ignored local cache; no bulk download, nothing committed (provider terms)
+- [ ] Platform-change times stay as labelled estimates (no source publishes them)
+- [ ] Tests run on saved sample responses in RailRadar's documented format; check against the real API once the key is set
+- **Done when:** a live trip on real trains shows real running status from RailRadar, marked as unofficial, without exceeding the free quota.
+
 ### Phase 7: Hardening and README (≈1.5 h)
 - [ ] Edge cases: Leg 1 already arrived, Leg 2 already departed, impossible connection at entry, overnight date rollover
 - [ ] README: architecture diagram, local run steps, AWS deploy steps, an explanation of the engine, the data disclaimer

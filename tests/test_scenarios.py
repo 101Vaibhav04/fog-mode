@@ -87,3 +87,13 @@ def test_scenarios_scale_to_other_corridor():
             "leg2_train": "95407", "mode": "demo"}  # arr 05:40, connection 08:05 (big buffer)
     assert kinds(run("on_time", trip, quiet=True)) == []
     assert "AT_RISK" in kinds(run("creeping_delay", trip, quiet=True))
+
+
+def test_decision_timeline_explains_every_check():
+    blackout = run("blackout", quiet=True)
+    assert all(h["decision"] for h in blackout["history"])
+    assert any("Held" in h["decision"] and "min old" in h["decision"] for h in blackout["history"])
+    assert any(h["decision"].startswith("Alert sent: AT_RISK") and "despite patchy data" in h["decision"]
+               for h in blackout["history"])
+    conflicting = run("conflicting", quiet=True)
+    assert any("reports disagree" in h["decision"] for h in conflicting["history"])

@@ -360,6 +360,16 @@ function renderWhy(v) {
     </div>` : "";
 }
 
+function renderTimeline(v) {
+  const rows = [...v.history].reverse();
+  $("timeline").innerHTML = rows.length ? rows.map((h) => `
+    <li class="${h.alert_kind ? "tl-alert" : h.held ? "tl-held" : ""}">
+      <span class="tl-time">${hhmm(h.at)}</span>
+      ${badge(h.state)}
+      <span class="tl-text">${esc(h.decision || "")}</span>
+    </li>`).join("") : `<li class="muted">No checks yet.</li>`;
+}
+
 function renderUpdates(v) {
   const now = v.latest ? v.latest.at : null;
   const rows = [...v.observations].reverse();

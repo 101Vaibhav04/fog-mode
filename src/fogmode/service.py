@@ -179,6 +179,8 @@ def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
             "slack_min": s["slack_min"],
             "confident": s["confident"],
             "alert_kind": s.get("alert_kind"),
+            "held": s.get("held", False),
+            "decision": s.get("decision", ""),
         }
         for s in repo.snapshots(trip_id)
     ]

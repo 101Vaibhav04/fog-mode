@@ -122,7 +122,7 @@ class Repository:
         sk = f"RISK#{snapshot['at']}"
         existing = self.table.get(_trip_pk(trip_id), sk)
         if existing and existing.get("alert_kind") and not snapshot.get("alert_kind"):
-            snapshot = {**snapshot, "alert_kind": existing["alert_kind"]}
+            snapshot = {**snapshot, "alert_kind": existing["alert_kind"], "decision": existing.get("decision", "")}
         self.table.put({"pk": _trip_pk(trip_id), "sk": sk, "type": "risk", **snapshot})
 
     def snapshots(self, trip_id: str, limit: int | None = None, latest_first: bool = False) -> list[dict]:
