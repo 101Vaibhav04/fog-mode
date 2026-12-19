@@ -14,6 +14,32 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "fogmode" / "data" / "timetable.json"
 
+NAMES_HI = {'NDLS': 'नई दिल्ली', 'LKO': 'लखनऊ चारबाग', 'GKP': 'गोरखपुर जं.', 'CNB': 'कानपुर सेंट्रल', 'PRYJ': 'प्रयागराज जं.'}
+# Station help for travellers who need assistance. SAMPLE text for the demo, not official station facts
+# (except the Rail Madad helpline, 139).
+LIFTS = {"NDLS": (1, 8, 16), "LKO": (1, 4, 6), "GKP": (1, 2), "CNB": (1, 5), "PRYJ": (1, 6)}
+
+
+def _join(nums: tuple[int, ...], word: str) -> str:
+    *head, last = [str(n) for n in nums]
+    return f"{', '.join(head)} {word} {last}" if head else last
+
+
+def access(lifts: tuple[int, ...]) -> dict:
+    return {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [f"Lifts on platforms {_join(lifts, 'and')}.",
+               "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+               "Battery car between platforms: ask the station manager's office.",
+               "Rail Madad helpline 139 can also request help on arrival."],
+        "hi": [f"प्लेटफ़ॉर्म {_join(lifts, 'और')} पर लिफ़्ट।",
+               "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+               "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+               "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"],
+    }
+
+
 STATIONS = [
     # code, name, transfer min / typical / max (minutes to change platforms), platforms, approx. lat / lng
     # (the station names and coordinates are real, for the fog forecast; trains and timings are invented)
@@ -109,6 +135,8 @@ def build() -> dict:
                 "platforms": p,
                 "lat": lat,
                 "lng": lng,
+                "name_hi": NAMES_HI[c],
+                "access": access(LIFTS[c]),
             }
             for c, n, a, b, x, p, lat, lng in STATIONS
         ],
@@ -118,5 +146,5 @@ def build() -> dict:
 
 if __name__ == "__main__":
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
+    OUT.write_text(json.dumps(build(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

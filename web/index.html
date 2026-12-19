@@ -16,11 +16,12 @@
       <span class="logo" aria-hidden="true">≋</span>
       <div>
         <h1>Fog Mode</h1>
-        <p class="tagline">Two trains home, first one running late? We'll tell you early if your connection is at risk, and what to take instead.</p>
+        <p class="tagline" data-i18n="tagline">Two trains home, first one running late? We'll tell you early if your connection is at risk, and what to take instead.</p>
       </div>
     </div>
     <div class="topnav-wrap">
-      <nav class="topnav"><a href="compare.html">How it compares →</a></nav>
+      <nav class="topnav"><a href="compare.html" data-i18n="nav_compare">How it compares →</a>
+        <button type="button" id="lang-toggle" class="small lang-toggle" lang="hi">हिन्दी</button></nav>
       <p class="data-note" id="data-note"></p>
       <p class="offline-banner" id="offline-banner" role="status" hidden></p>
     </div>
@@ -29,51 +30,51 @@
   <main class="layout">
     <aside class="sidebar">
       <section class="card">
-        <h2>Plan a trip</h2>
+        <h2 data-i18n="plan">Plan a trip</h2>
         <form id="trip-form" autocomplete="off">
-          <label>Route
+          <label><span data-i18n="route">Route</span>
             <select id="f-corridor" required></select>
           </label>
-          <label>Date of first train
+          <label><span data-i18n="date">Date of first train</span>
             <input type="date" id="f-date" required>
           </label>
-          <label>First train <span class="hint" id="f-leg1-hint"></span>
+          <label><span data-i18n="leg1">First train</span> <span class="hint" id="f-leg1-hint"></span>
             <select id="f-leg1" required></select>
           </label>
-          <label>Connecting train <span class="hint">buffer = gap minus typical change time</span>
+          <label><span data-i18n="leg2">Connecting train</span> <span class="hint" data-i18n="leg2_hint">buffer = gap minus typical change time</span>
             <select id="f-leg2" required></select>
           </label>
           <div class="row2">
-            <label>Travelling with
+            <label><span data-i18n="mobility">Travelling with</span>
               <select id="f-mobility">
-                <option value="normal">Light bag</option>
-                <option value="luggage">Heavy luggage</option>
-                <option value="assisted">Needs assistance</option>
+                <option value="normal" data-i18n="mob_normal">Light bag</option>
+                <option value="luggage" data-i18n="mob_luggage">Heavy luggage</option>
+                <option value="assisted" data-i18n="mob_assisted">Needs assistance</option>
               </select>
             </label>
-            <label>Alert me at <span class="hint">optional</span>
-              <input type="text" id="f-contact" placeholder="email or phone">
+            <label><span data-i18n="contact">Alert me at</span> <span class="hint" data-i18n="optional">optional</span>
+              <input type="text" id="f-contact" placeholder="email or phone" data-i18n-ph="contact_ph">
             </label>
           </div>
           <label class="radio check" title="Risk alerts decided overnight are held, then sent as one wake-up message 90 min before your connection. If the risk goes away while you sleep, you hear nothing.">
-            <input type="checkbox" id="f-sleep"> Sleep mode: don't wake me until 90 min before my connection
+            <input type="checkbox" id="f-sleep"> <span data-i18n="sleep_form">Sleep mode: don't wake me until 90 min before my connection</span>
           </label>
           <fieldset class="mode">
-            <legend>Mode</legend>
-            <label class="radio"><input type="radio" name="mode" value="demo" checked> Demo (simulated fog)</label>
-            <label class="radio"><input type="radio" name="mode" value="live"> Live (real clock)</label>
+            <legend data-i18n="mode">Mode</legend>
+            <label class="radio"><input type="radio" name="mode" value="demo" checked> <span data-i18n="mode_demo">Demo (simulated fog)</span></label>
+            <label class="radio"><input type="radio" name="mode" value="live"> <span data-i18n="mode_live">Live (real clock)</span></label>
           </fieldset>
-          <label id="f-scenario-wrap">Fog scenario
+          <label id="f-scenario-wrap"><span data-i18n="scenario">Fog scenario</span>
             <select id="f-scenario"></select>
           </label>
           <p class="hint" id="f-scenario-desc"></p>
-          <button type="submit" class="primary">Watch this connection</button>
+          <button type="submit" class="primary" data-i18n="submit">Watch this connection</button>
           <p class="form-error" id="form-error" role="alert"></p>
         </form>
       </section>
 
       <section class="card">
-        <h2>Your trips</h2>
+        <h2 data-i18n="your_trips">Your trips</h2>
         <ul class="trip-list" id="trip-list"><li class="muted">No trips yet.</li></ul>
       </section>
     </aside>
@@ -100,24 +101,32 @@
 
         <section class="card">
           <div class="section-head">
-            <h2>Why</h2>
+            <h2 data-i18n="why">Why</h2>
             <span class="muted small" id="why-asof"></span>
           </div>
           <ul class="why" id="why"></ul>
           <div id="alternatives"></div>
         </section>
 
+        <section class="card access-card" id="access-card" hidden>
+          <div class="section-head">
+            <h2 id="access-title">Help at the change station</h2>
+            <span class="muted small" id="access-note"></span>
+          </div>
+          <ul class="why" id="access-lines"></ul>
+        </section>
+
         <section class="card">
           <div class="section-head">
-            <h2>Chance of missing the connection</h2>
-            <span class="muted small">Dashed lines: alert thresholds</span>
+            <h2 data-i18n="chance_title">Chance of missing the connection</h2>
+            <span class="muted small" data-i18n="chance_hint">Dashed lines: alert thresholds</span>
           </div>
           <div class="chart-wrap viz-root" id="chart"></div>
         </section>
 
         <section class="card">
           <div class="section-head">
-            <h2>Decision timeline</h2>
+            <h2 data-i18n="timeline">Decision timeline</h2>
             <span class="muted small">Every check, what Fog Mode decided, and why</span>
           </div>
           <ol class="timeline" id="timeline"></ol>
@@ -125,12 +134,12 @@
 
         <section class="two-col">
           <div class="card">
-            <h2>Running-status updates</h2>
+            <h2 data-i18n="updates">Running-status updates</h2>
             <p class="muted small">Older updates fade. Conflicting sources are flagged.</p>
             <table class="table" id="updates"></table>
           </div>
           <div class="card">
-            <h2>Alerts sent</h2>
+            <h2 data-i18n="alerts_sent">Alerts sent</h2>
             <p class="muted small" id="inbox-note"></p>
             <div id="inbox"></div>
           </div>
@@ -138,13 +147,13 @@
 
         <section class="card">
           <div class="section-head">
-            <h2>What Fog Mode has learned</h2>
+            <h2 data-i18n="learned">What Fog Mode has learned</h2>
             <span class="muted small" id="learned-scope"></span>
           </div>
           <div id="learned"></div>
         </section>
 
-        <p class="footer-actions"><button class="danger" id="delete-trip">Stop watching this trip</button></p>
+        <p class="footer-actions"><button class="danger" id="delete-trip" data-i18n="delete">Stop watching this trip</button></p>
       </div>
     </section>
   </main>

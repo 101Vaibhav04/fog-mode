@@ -3,7 +3,7 @@
    - GET /api/*: network first; if the network fails, the last saved copy, marked offline. */
 "use strict";
 
-const VERSION = "fogmode-v1";
+const VERSION = "fogmode-v2"; // bump when the app shell changes
 const SHELL = ["./", "index.html", "app.js", "style.css", "compare.html", "compare.js", "share.html", "share.js",
                "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 

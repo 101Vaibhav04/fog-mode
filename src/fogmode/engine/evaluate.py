@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from ..i18n import maybe, station_name, t
 from ..models import AlertKind, FogForecast, Leg, Observation, State, Station
 from ..timeutil import fmt_dt, hhmm, minutes_between
 from .core import (
@@ -21,14 +22,12 @@ from .core import (
 )
 from .states import decide_alert, next_state
 
-HEADLINES = {
-    State.ON_TRACK: "Connection looks safe",
-    State.WATCH: "Watching: the delay is eating into your buffer",
-    State.AT_RISK: "Connection at risk",
-    State.LIKELY_MISSED: "You will probably miss your connection",
-    State.MISSED: "Connection missed",
-    State.CONNECTED: "Connection made",
-}
+# Mobility profiles that change how early Fog Mode decides (people who need assistance need more time to act).
+ASSISTED_OVERRIDES = {"enter_at_risk": 0.5, "exit_at_risk": 0.33, "deadline_window_min": 90.0}
+
+
+def params_for(mobility: str, params: Params) -> Params:
+    return replace(params, **ASSISTED_OVERRIDES) if mobility == "assisted" else params
 
 
 @dataclass
@@ -145,7 +144,9 @@ def evaluate(
     fog: FogForecast | None = None,
     trust: dict[str, float] | None = None,
     learned_transfer: tuple[int, float, float] | None = None,
+    lang: str = "en",
 ) -> Evaluation:
+    params = params_for(mobility, params)
     arr = estimate_arrival(leg1.sched_dep, leg1.sched_arr, obs1, now, params, fog.severity if fog else None, trust)
     tr = estimate_transfer(station, leg1.arr_platform, leg2.dep_platform, mobility, params, learned_transfer)
     shift = leg2_shift(obs2, now, params)
@@ -189,12 +190,12 @@ def evaluate(
         minutes_to_connection=to_conn,
         deadline_close=deadline_close,
         alert_kind=alert,
-        headline=HEADLINES[state],
+        headline=t(lang, f"head.{state}"),
         alternatives=alts,
         fog=fog,
         destination_eta=leg2.sched_arr + timedelta(minutes=shift),
     )
-    ev.explanation = explain(ev, leg1, leg2, station, mobility, params)
+    ev.explanation = explain(ev, leg1, leg2, station, mobility, params, lang)
     ev.decision = decision_reason(ev, suppressed or None, params)
     return ev
 
@@ -230,131 +231,107 @@ def decision_reason(ev: Evaluation, suppressed: str | None, params: Params) -> s
     return f"No change: {ev.state} at {pct}{quality}"
 
 
-def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: str, params: Params) -> list[str]:
+def explain(
+    ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: str, params: Params, lang: str = "en"
+) -> list[str]:
     a, tr = ev.arrival, ev.transfer
+    st = station_name(station, lang)
     lines: list[str] = []
 
+    def add(key: str, **kw: object) -> None:
+        lines.append(t(lang, key, **kw))
+
+    def src(name: str) -> str:
+        return maybe(lang, f"source.{name}", name)
+
     if a.arrived:
-        lines.append(f"Train {leg1.train_no} reached {station.name} {_late(a.delay_min)}.")
+        add("arrived", train=leg1.train_no, station=st, late=_late(a.delay_min, lang))
     elif a.not_departed:
-        lines.append(f"Train {leg1.train_no} has not left yet; no delay reported so far.")
+        add("not_departed", train=leg1.train_no)
     elif a.running_without_data:
-        lines.append(
-            f"No running status for train {leg1.train_no} yet. In fog we assume it is losing time "
-            f"(about {a.delay_min:.0f} min so far)."
-        )
+        add("no_data", train=leg1.train_no, d=f"{a.delay_min:.0f}")
     elif a.conflicting:
         x, y = a.conflict_values
         (s1, s2), (t1, t2) = a.conflict_sources, a.conflict_trust
-        used = (t1 * x + t2 * y) / (t1 + t2)
+        used = f"{(t1 * x + t2 * y) / (t1 + t2):.0f}"
         if abs(t1 - t2) < 0.05:
-            lines.append(
-                f"Reports disagree ({x:.0f} vs {y:.0f} min late). Using {used:.0f} min until one is confirmed."
-            )
+            add("conflict.even", x=f"{x:.0f}", y=f"{y:.0f}", used=used)
         else:
-            lines.append(
-                f"Reports disagree ({s1}: {x:.0f} min, {s2}: {y:.0f} min late). The {s1} has been right "
-                f"{t1 * 100:.0f}% of the time lately and the {s2} {t2 * 100:.0f}%, so we use {used:.0f} min "
-                "until one is confirmed."
-            )
+            add("conflict.trust", s1=src(s1), s2=src(s2), x=f"{x:.0f}", y=f"{y:.0f}",
+                t1=f"{t1 * 100:.0f}", t2=f"{t2 * 100:.0f}", used=used)
     else:
-        lines.append(
-            f"Train {leg1.train_no} is {a.last_reported_delay:.0f} min late "
-            f"(last update {a.staleness_min:.0f} min ago)."
-        )
+        add("late_now", train=leg1.train_no, d=f"{a.last_reported_delay:.0f}", age=f"{a.staleness_min:.0f}")
 
     if a.overdue:
-        lines.append(
-            f"It was due at {hhmm(leg1.sched_arr)} and has not been reported as arrived, "
-            f"so it is at least {a.delay_min:.0f} min late."
-        )
+        add("overdue", due=hhmm(leg1.sched_arr), d=f"{a.delay_min:.0f}")
     if not a.arrived:
         if a.staleness_min is not None and a.staleness_min > params.blackout_after_min and a.extrapolated_min >= 1:
-            lines.append(
-                f"No update for {a.staleness_min:.0f} min, so we assume the fog has added "
-                f"about {a.extrapolated_min:.0f} min more."
-            )
+            add("blackout", age=f"{a.staleness_min:.0f}", d=f"{a.extrapolated_min:.0f}")
         if a.trend_min >= 1:
-            lines.append(
-                f"The delay is growing (about {a.drift * 60:.0f} min per hour), "
-                f"so we project {a.trend_min:.0f} min more."
-            )
+            add("trend", rate=f"{a.drift * 60:.0f}", d=f"{a.trend_min:.0f}")
         fog = ev.fog
         if fog is not None:
-            vis = f"visibility about {fog.visibility_m:.0f} m" if fog.visibility_m is not None else "no visibility data"
-            where = f"near {station.name} around {fog.for_time[11:16]}" if fog.for_time else f"near {station.name}"
-            if fog.severity >= 0.5:
-                effect = "so we expect the delay to keep growing faster than usual"
-            elif fog.severity > 0:
-                effect = "so we expect delays to build about as usual"
+            if fog.visibility_m is not None:
+                vis = t(lang, "fog.vis", m=f"{fog.visibility_m:.0f}")
             else:
-                effect = "so we expect delays to build less than on a usual winter night"
-            lines.append(f"Fog forecast {where}: {fog.label} ({vis}, {fog.source}), {effect}.")
+                vis = t(lang, "fog.novis")
+            if fog.for_time:
+                where = t(lang, "fog.where_time", station=st, time=fog.for_time[11:16])
+            else:
+                where = t(lang, "fog.where", station=st)
+            effect = "dense" if fog.severity >= 0.5 else "mist" if fog.severity > 0 else "clear"
+            add("fog", where=where, label=maybe(lang, f"fog.label.{fog.label}", fog.label), vis=vis,
+                source=maybe(lang, f"fog.source.{fog.source}", fog.source), effect=t(lang, f"fog.effect.{effect}"))
         if a.growth_min >= 1:
-            lines.append(
-                f"On winter nights delays usually keep building, so we allow about {a.growth_min:.0f} min more "
-                "before arrival."
-            )
-        lines.append(
-            f"Estimated arrival at {station.name}: {hhmm(ev.est_arrival)} (± {a.sigma_min:.0f} min)."
-        )
+            add("growth", d=f"{a.growth_min:.0f}")
+        add("est_arrival", station=st, time=hhmm(ev.est_arrival), s=f"{a.sigma_min:.0f}")
 
-    learned = f", based on {tr.reports} traveller report{'s' if tr.reports != 1 else ''} here" if tr.reports else ""
-    rng = f"{tr.min_min:.0f}–{tr.max_min:.0f} min{learned}"
+    learned = ""
+    if tr.reports:
+        learned = t(lang, "learned.one") if tr.reports == 1 else t(lang, "learned.many", n=tr.reports)
+    rng = t(lang, "range", lo=f"{tr.min_min:.0f}", hi=f"{tr.max_min:.0f}") + learned
     if tr.same_platform:
-        lines.append(f"Both trains use platform {leg1.arr_platform}, so changing takes about {tr.mean_min:.0f} min.")
+        add("pf.same", pf=leg1.arr_platform, m=f"{tr.mean_min:.0f}")
     elif tr.platform_known:
-        lines.append(
-            f"Platform {leg1.arr_platform} → {leg2.dep_platform} at {station.name}: "
-            f"about {tr.mean_min:.0f} min to change (range {rng})."
-        )
+        add("pf.known", a=leg1.arr_platform, b=leg2.dep_platform, station=st, m=f"{tr.mean_min:.0f}", rng=rng)
     else:
-        lines.append(
-            f"Platforms not announced yet, so we allow about {tr.mean_min:.0f} min to change at "
-            f"{station.name} (range {rng})."
-        )
+        add("pf.unknown", m=f"{tr.mean_min:.0f}", station=st, rng=rng)
     if tr.factor > 1:
-        lines.append(f"Includes extra time for your '{mobility}' profile (×{tr.factor:g}).")
+        add("mobility", profile=maybe(lang, f"mobility.{mobility}", mobility), f=f"{tr.factor:g}")
+    if mobility == "assisted" and ev.state not in State.TERMINAL:
+        add("assisted.early", p=f"{params.enter_at_risk * 100:.0f}", m=f"{params.deadline_window_min:.0f}")
 
-    conn = f"Your connection {leg2.train_no} leaves at {hhmm(ev.dep2_effective)}"
+    conn = t(lang, "conn", train=leg2.train_no, time=hhmm(ev.dep2_effective))
     if ev.dep2_shift_min > 0:
-        conn += f" (it is reported late; we count only {ev.dep2_shift_min:.0f} min of that)"
-    lines.append(f"{conn}. Buffer: about {ev.slack_min:.0f} min.")
+        conn += t(lang, "conn.late", d=f"{ev.dep2_shift_min:.0f}")
+    add("buffer", conn=conn, m=f"{ev.slack_min:.0f}")
     if ev.state not in State.TERMINAL:
-        lines.append(f"Chance of missing it: {ev.p_miss * 100:.0f}%.")
+        add("chance", p=f"{ev.p_miss * 100:.0f}")
 
     if ev.held:
-        lines.append(
-            "Not alerting yet because the data is patchy. We will alert once a fresh update confirms it, "
-            f"or {params.deadline_window_min:.0f} min before your connection, whichever comes first."
-        )
+        add("held", m=f"{params.deadline_window_min:.0f}")
     if ev.alert_kind in (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED) and not a.confident:
-        lines.append(
-            f"The data is patchy, but your connection leaves in {ev.minutes_to_connection:.0f} min, "
-            "so we are warning you now."
-        )
+        add("patchy_warn", m=f"{ev.minutes_to_connection:.0f}")
 
     if ev.state not in (State.ON_TRACK, State.CONNECTED):
         if ev.alternatives:
             alt = ev.alternatives[0]
-            lines.append(
-                f"Next option: {alt['train_no']} {alt['train_name']} at {alt['sched_dep'][11:16]}, "
-                f"reaching {leg2.to_code} at {alt['sched_arr'][11:16]}, {_later(alt['later_by_min'])} "
-                f"({alt['p_miss'] * 100:.0f}% risk)."
-            )
+            add("next", train=alt["train_no"], name=alt["train_name"], dep=alt["sched_dep"][11:16], to=leg2.to_code,
+                arr=alt["sched_arr"][11:16], later=later_text(alt["later_by_min"], lang),
+                p=f"{alt['p_miss'] * 100:.0f}")
         else:
-            lines.append(f"No later train to {leg2.to_code} within {params.alt_horizon_h:.0f} h.")
+            add("no_alt", to=leg2.to_code, h=f"{params.alt_horizon_h:.0f}")
     return lines
 
 
-def _later(minutes: float) -> str:
+def later_text(minutes: float, lang: str = "en") -> str:
     if minutes <= 0:
-        return "no later than planned"
+        return t(lang, "later.none")
     h, m = divmod(int(round(minutes)), 60)
-    return f"{h} h {m:02d} min later than planned" if h else f"{m} min later than planned"
+    return t(lang, "later.hm", h=h, m=f"{m:02d}") if h else t(lang, "later.m", m=m)
 
 
-def _late(delay: float) -> str:
+def _late(delay: float, lang: str = "en") -> str:
     if delay <= 0.5:
-        return "on time"
-    return f"{delay:.0f} min late"
+        return t(lang, "late.on_time")
+    return t(lang, "late.min", m=f"{delay:.0f}")

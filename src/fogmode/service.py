@@ -11,7 +11,8 @@ from typing import Any
 from . import engine
 from .config import Services
 from .events import CONNECTION_RISK_CHANGED, TRAIN_STATUS_UPDATED, TRIP_CHECK_DUE
-from .models import MOBILITY_PROFILES, Alert, AlertKind, FogForecast, Observation, State, Trip
+from .i18n import LANGS, SMS_LIMIT, lang_or_default, station_name, t
+from .models import MOBILITY_PROFILES, Alert, AlertKind, FogForecast, Observation, State, Station, Trip
 from .scenarios import SCENARIOS
 from .timetable import TimetableError
 from .timeutil import add_minutes, fmt_dt, hhmm, minutes_between, now_ist, parse_day, parse_dt
@@ -125,6 +126,7 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
         scenario=scenario if mode == "demo" else None,
         created_at=now,
         sleep=bool(body.get("sleep")),
+        lang=_lang(body.get("lang")),
     )
     svc.repo.save_trip(trip)
     svc.notifier.subscribe(trip_id, contact)
@@ -137,13 +139,27 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
     return svc.repo.get_trip(trip_id)  # type: ignore[return-value]
 
 
+def _lang(value: Any) -> str:
+    if value in (None, ""):
+        return "en"
+    if value not in LANGS:
+        raise ServiceError(f"lang must be one of {', '.join(LANGS)}")
+    return value
+
+
 def update_settings(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
     trip = svc.repo.get_trip(trip_id)
     if not trip:
         raise ServiceError("Trip not found", 404)
     if "sleep" in body:
         trip.sleep = bool(body["sleep"])
+    relang = "lang" in body and _lang(body["lang"]) != trip.lang
+    if "lang" in body:
+        trip.lang = _lang(body["lang"])
     svc.repo.save_trip_meta(trip)
+    if relang and trip.state not in State.TERMINAL and trip.last_eval_at:
+        # Re-explain the latest check in the new language (same time, so no decision changes).
+        evaluate_trip(svc, trip_id, trip.last_eval_at)
     return trip
 
 
@@ -185,9 +201,9 @@ def switch_connection(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip
     repo.save_trip(trip)
     svc.notifier.send(
         trip_id, trip.contact,
-        f"Fog Mode: now watching {trip.leg1.train_no} → {new.train_no} at {trip.interchange}",
-        f"Switched your connection from {old.train_no} ({hhmm(old.sched_dep)}) to {new.train_no} {new.train_name} "
-        f"({hhmm(new.sched_dep)}, reaches {new.to_code} {hhmm(new.sched_arr)}). We'll keep watching.",
+        t(trip.lang, "subj.SWITCHED", route=f"{trip.leg1.train_no} → {new.train_no} at {trip.interchange}"),
+        t(trip.lang, "body.switched", old=old.train_no, old_dep=hhmm(old.sched_dep), new=new.train_no,
+          name=new.train_name, dep=hhmm(new.sched_dep), to=new.to_code, arr=hhmm(new.sched_arr)),
         "SWITCHED",
     )
     if trip.mode == "demo":
@@ -514,6 +530,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         fog=fog,
         trust=source_trust(svc, _scope(leg1.feed_key)),
         learned_transfer=learned_transfer(svc, leg1.to_code, trip.mode),
+        lang=trip.lang,
     )
     trip.state = ev.state
     trip.last_eval_at = now
@@ -526,7 +543,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
             ev.decision += f" · held until {hhmm(wake)} (sleep mode)"
         elif ev.alert_kind in (AlertKind.CONNECTED, AlertKind.ALL_CLEAR) and not trip.told_risk:
             deliver = False  # they were never told of a risk (slept through it): nothing to take back
-        subject, message = format_alert(trip, ev)
+        subject, message = format_alert(trip, ev, station=station)
         alert = Alert(
             alert_id=f"{trip_id}#{fmt_dt(now)}#{ev.alert_kind}",
             trip_id=trip_id,
@@ -555,9 +572,9 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         held = trip.pending_alert
         trip.pending_alert = None
         if ev.state in (State.AT_RISK, State.LIKELY_MISSED):
-            subject, message = format_alert(trip, ev, kind=ev.state)
-            subject = f"Wake-up: {subject}"
-            message = f"(Held while you slept; first raised at {hhmm(parse_dt(held['at']))}.)\n\n{message}"
+            subject, message = format_alert(trip, ev, kind=ev.state, station=station)
+            subject = t(trip.lang, "body.wake_subject", subject=subject)
+            message = t(trip.lang, "body.wake_note", time=hhmm(parse_dt(held['at']))) + f"\n\n{message}"
             sms = format_sms(trip, ev, ev.state, wake=True)
             repo.add_alert(
                 Alert(f"{trip_id}#{fmt_dt(now)}#WAKE", trip_id, now, ev.state, subject, message,
@@ -612,65 +629,54 @@ def trip_fog(svc: Services, trip: Trip) -> FogForecast | None:
     return svc.weather.forecast(svc.timetable.station(trip.interchange), trip.leg1.sched_arr)
 
 
-def format_alert(trip: Trip, ev: engine.Evaluation, kind: str | None = None) -> tuple[str, str]:
+def format_alert(
+    trip: Trip, ev: engine.Evaluation, kind: str | None = None, station: Station | None = None
+) -> tuple[str, str]:
     kind = kind or ev.alert_kind
+    lang = trip.lang
     route = f"{trip.leg1.train_no} → {trip.leg2.train_no} at {trip.interchange}"
-    pct = f"{ev.p_miss * 100:.0f}%"
-    subjects = {
-        AlertKind.AT_RISK: f"Fog Mode: connection at risk ({pct}): {route}",
-        AlertKind.LIKELY_MISSED: f"Fog Mode: likely to miss your connection ({pct}): {route}",
-        AlertKind.ALL_CLEAR: f"Fog Mode: all clear, your connection is back on track: {route}",
-        AlertKind.MISSED: f"Fog Mode: connection missed: {route}",
-        AlertKind.CONNECTED: f"Fog Mode: you made it: {route}",
-    }
-    lines = [ev.headline + ".", "", *ev.explanation]
-    if ev.destination_eta and kind not in (AlertKind.MISSED,):
-        lines.append(f"If you make it, you reach {trip.leg2.to_code} at {hhmm(ev.destination_eta)}.")
+    subject = t(lang, f"subj.{kind}", pct=f"{ev.p_miss * 100:.0f}%", route=route)
+    lines = [ev.headline + ("।" if lang == "hi" else "."), "", *ev.explanation]
+    to = trip.leg2.to_code
+    if ev.destination_eta and kind != AlertKind.MISSED:
+        lines.append(t(lang, "body.dest_eta", to=to, time=hhmm(ev.destination_eta)))
     if ev.alternatives:
-        lines += ["", "Your options:"]
+        lines += ["", t(lang, "body.options")]
         for a in ev.alternatives:
-            lines.append(
-                f"  • {a['train_no']} {a['train_name']}: departs {a['sched_dep'][11:16]}"
-                f"{' (pf ' + a['dep_platform'] + ')' if a.get('dep_platform') else ''}, "
-                f"reaches {trip.leg2.to_code} {a['sched_arr'][11:16]} (+{a['later_by_min']} min), "
-                f"risk {a['p_miss'] * 100:.0f}%"
-            )
+            pf = t(lang, "body.pf", pf=a["dep_platform"]) if a.get("dep_platform") else ""
+            lines.append(t(lang, "body.option", train=a["train_no"], name=a["train_name"], dep=a["sched_dep"][11:16],
+                           pf=pf, to=to, arr=a["sched_arr"][11:16], later=a["later_by_min"],
+                           p=f"{a['p_miss'] * 100:.0f}"))
     if kind in (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED, AlertKind.MISSED) and ev.alternatives:
-        lines += ["", "In the app: tap 'Switch to this train' to move your connection, "
-                  "or 'I made it' once you're on board."]
+        lines += ["", t(lang, "body.actions")]
+    if trip.mobility == "assisted" and station and station.access and kind != AlertKind.CONNECTED:
+        acc = station.access
+        note = acc.get("note_hi" if lang == "hi" else "note_en", "")
+        lines += ["", t(lang, "body.access", station=station_name(station, lang), note=note)]
+        lines += [f"  • {line}" for line in acc.get(lang_or_default(lang), acc.get("en", []))]
     if trip.mode == "demo":
-        lines += ["", "(Demo trip: simulated train updates.)"]
-    return subjects[kind], "\n".join(lines)  # type: ignore[index]
-
-
-SMS_MAX = 160
+        lines += ["", t(lang, "body.demo")]
+    return subject, "\n".join(lines)
 
 
 def format_sms(trip: Trip, ev: engine.Evaluation, kind: str, wake: bool = False) -> str:
-    """The alert as one plain-text SMS (GSM characters only, at most 160)."""
+    """The alert as one short text: plain GSM characters and at most 160 in English; Hindi needs Unicode,
+    so it is kept to two SMS segments (at most 134 characters)."""
+    lang = trip.lang
     l1, l2, st = trip.leg1, trip.leg2, trip.interchange
-    conn = f"{l2.train_no} {hhmm(l2.sched_dep)} at {st}"
-    late = f"{l1.train_no} ~{ev.arrival.delay_min:.0f} min late"
-    pct = f"{ev.p_miss * 100:.0f}%"
+    conn = t(lang, "sms.conn", train=l2.train_no, time=hhmm(l2.sched_dep), st=st)
+    late = t(lang, "sms.late", train=l1.train_no, d=f"{ev.arrival.delay_min:.0f}")
     alt = ev.alternatives[0] if ev.alternatives else None
-    nxt = ""
-    if alt:
-        nxt = f" Next: {alt['train_no']} {alt['sched_dep'][11:16]}, reaches {l2.to_code} {alt['sched_arr'][11:16]}."
-    if kind == AlertKind.AT_RISK:
-        text = f"Fog Mode: connection at risk. {late}, {pct} chance to miss {conn}.{nxt} Open app to switch."
-    elif kind == AlertKind.LIKELY_MISSED:
-        text = f"Fog Mode: you will probably miss {conn} ({pct}). {late}.{nxt} Open app to switch."
-    elif kind == AlertKind.ALL_CLEAR:
-        text = f"Fog Mode: all clear. {late}, {conn} looks safe again ({pct} risk)."
-    elif kind == AlertKind.MISSED:
-        text = f"Fog Mode: connection {conn} missed.{nxt}"
-    else:
-        eta = f" Reaching {l2.to_code} {hhmm(ev.destination_eta)}." if ev.destination_eta else ""
-        text = f"Fog Mode: you made {l2.train_no} at {st}.{eta}"
+    nxt = t(lang, "sms.next", train=alt["train_no"], dep=alt["sched_dep"][11:16], to=l2.to_code,
+            arr=alt["sched_arr"][11:16]) if alt else ""
+    eta = t(lang, "sms.eta", to=l2.to_code, time=hhmm(ev.destination_eta)) if ev.destination_eta else ""
+    text = t(lang, f"sms.{kind}", conn=conn, late=late, pct=f"{ev.p_miss * 100:.0f}%", next=nxt, eta=eta,
+             train=l2.train_no, st=st)
     if wake:
-        text = "Wake-up! " + text
+        text = t(lang, "sms.wake") + text
     text = text.replace("→", ">").replace("–", "-")
-    return text if len(text) <= SMS_MAX else text[: SMS_MAX - 3].rstrip() + "..."
+    limit = SMS_LIMIT[lang_or_default(lang)]
+    return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
 # ---- demo simulator -----------------------------------------------------------------------------

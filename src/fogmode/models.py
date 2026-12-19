@@ -46,6 +46,8 @@ class Station:
     platforms: int = 0
     lat: float | None = None
     lng: float | None = None
+    name_hi: str | None = None
+    access: dict[str, Any] | None = None  # help for travellers who need assistance (sample text)
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -149,6 +151,7 @@ class Trip:
     made_it: dict[str, Any] | None = None  # the traveller said they caught the connection
     switches: list[dict[str, Any]] = field(default_factory=list)  # connections they moved away from
     share_token: str | None = None  # read-only link for family / whoever is picking them up
+    lang: str = "en"  # language of the explanation and alerts: "en" or "hi"
 
     @property
     def leg1(self) -> Leg:
@@ -180,6 +183,7 @@ class Trip:
             "made_it": self.made_it,
             "switches": list(self.switches),
             "share_token": self.share_token,
+            "lang": self.lang,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -207,6 +211,7 @@ class Trip:
             made_it=meta.get("made_it"),
             switches=list(meta.get("switches") or []),
             share_token=meta.get("share_token"),
+            lang=meta.get("lang") or "en",
         )
 
 

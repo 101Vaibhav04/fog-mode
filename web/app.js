@@ -3,7 +3,79 @@
 
 const API = (window.FOGMODE_API || "") + "/api";
 const $ = (id) => document.getElementById(id);
-const state = { catalog: null, tripId: null, view: null, playTimer: null, liveTimer: null };
+const state = { catalog: null, tripId: null, view: null, playTimer: null, liveTimer: null,
+  lang: localStorage.getItem("fogmode-lang") === "hi" ? "hi" : "en" };
+
+// ---- language (English / Hindi). The server translates explanations and alerts; these are the labels. ----
+const UI = {
+  en: {
+    tagline: "Two trains home, first one running late? We'll tell you early if your connection is at risk, and what to take instead.",
+    nav_compare: "How it compares →", plan: "Plan a trip", route: "Route", date: "Date of first train", leg1: "First train",
+    leg2: "Connecting train", leg2_hint: "buffer = gap minus typical change time", mobility: "Travelling with",
+    mob_normal: "Light bag", mob_luggage: "Heavy luggage", mob_assisted: "Needs assistance", contact: "Alert me at",
+    optional: "optional", contact_ph: "email or phone", sleep_form: "Sleep mode: don't wake me until 90 min before my connection",
+    mode: "Mode", mode_demo: "Demo (simulated fog)", mode_live: "Live (real clock)", scenario: "Fog scenario",
+    submit: "Watch this connection", your_trips: "Your trips", why: "Why", chance_title: "Chance of missing the connection",
+    chance_hint: "Dashed lines: alert thresholds", timeline: "Decision timeline", updates: "Running-status updates",
+    alerts_sent: "Alerts sent", learned: "What Fog Mode has learned", delete: "Stop watching this trip",
+    waiting: "Waiting for the first check…", no_reports: "no reports yet", last_update: (n) => `last update ${n} min ago`,
+    outcome: "Outcome", chance_missing: "Chance of missing", missed: "Missed", made_it_short: "Made it",
+    held_tip: "Risk is high but the data is too patchy to alert yet", held_chip: "alert on hold: patchy data",
+    low_conf: "low confidence", est_arrival: "Est. arrival", buffer: "Buffer", min: "min", reach: (c) => `Reach ${c}`,
+    alert_held: (t) => `alert held until ${t}`, told_made_it: "You told us you made it", change_took: (n) => `change took ${n} min`,
+    made_it_btn: "I made my connection", change_ph: "change took (min)", sleep: "Sleep mode", wake: (t) => `wake ${t}`,
+    copy: "Copy link", turn_off: "Turn off", share: "Share with family",
+    share_tip: "A read-only page for family: the journey and the risk, never your contact details",
+    alts_title: (c) => `If you miss it: next trains to ${c}`, th_train: "Train", th_departs: "Departs", th_buffer: "Your buffer",
+    th_risk: "Risk", switch: "Switch to this train", access_title: (s) => `Help at ${s}`,
+    fog_dense_fog: "dense fog", fog_fog: "fog", fog_mist: "mist", fog_clear: "clear", lang_button: "हिन्दी",
+  },
+  hi: {
+    tagline: "घर के लिए दो ट्रेनें, और पहली देरी से? कनेक्शन ख़तरे में हो तो हम पहले ही बता देंगे, और कौन-सी ट्रेन लें।",
+    nav_compare: "तुलना देखें →", plan: "यात्रा जोड़ें", route: "रूट", date: "पहली ट्रेन की तारीख़", leg1: "पहली ट्रेन",
+    leg2: "अगली ट्रेन", leg2_hint: "बचा समय = अंतर घटा ट्रेन बदलने का आम समय", mobility: "साथ में",
+    mob_normal: "हल्का सामान", mob_luggage: "भारी सामान", mob_assisted: "सहायता चाहिए", contact: "अलर्ट यहाँ भेजें",
+    optional: "वैकल्पिक", contact_ph: "ईमेल या फ़ोन", sleep_form: "स्लीप मोड: मेरी अगली ट्रेन से 90 मिनट पहले तक न जगाएँ",
+    mode: "मोड", mode_demo: "डेमो (सिम्युलेटेड कोहरा)", mode_live: "लाइव (असली समय)", scenario: "कोहरे की स्थिति",
+    submit: "इस कनेक्शन पर नज़र रखें", your_trips: "आपकी यात्राएँ", why: "क्यों", chance_title: "कनेक्शन छूटने की संभावना",
+    chance_hint: "डैश लाइनें: अलर्ट की सीमाएँ", timeline: "फ़ैसलों की समयरेखा", updates: "रनिंग स्टेटस अपडेट",
+    alerts_sent: "भेजे गए अलर्ट", learned: "Fog Mode ने क्या सीखा", delete: "इस यात्रा पर नज़र रखना बंद करें",
+    waiting: "पहली जाँच का इंतज़ार…", no_reports: "अभी कोई रिपोर्ट नहीं", last_update: (n) => `आख़िरी अपडेट ${n} मिनट पहले`,
+    outcome: "नतीजा", chance_missing: "छूटने की संभावना", missed: "छूट गई", made_it_short: "मिल गई",
+    held_tip: "जोखिम ज़्यादा है, पर डेटा अधूरा है, इसलिए अलर्ट रुका है", held_chip: "अलर्ट रुका: डेटा अधूरा",
+    low_conf: "कम भरोसा", est_arrival: "अनुमानित आगमन", buffer: "बचा समय", min: "मिनट", reach: (c) => `${c} पहुँचें`,
+    alert_held: (t) => `अलर्ट ${t} तक रुका`, told_made_it: "आपने बताया कि ट्रेन मिल गई", change_took: (n) => `बदलने में ${n} मिनट`,
+    made_it_btn: "मुझे ट्रेन मिल गई", change_ph: "बदलने में (मिनट)", sleep: "स्लीप मोड", wake: (t) => `${t} पर जगाएँगे`,
+    copy: "लिंक कॉपी करें", turn_off: "बंद करें", share: "परिवार से शेयर करें",
+    share_tip: "परिवार के लिए सिर्फ़ देखने वाला पेज: यात्रा और जोखिम, आपकी संपर्क जानकारी कभी नहीं",
+    alts_title: (c) => `छूट जाए तो: ${c} के लिए अगली ट्रेनें`, th_train: "ट्रेन", th_departs: "छूटती है", th_buffer: "बचा समय",
+    th_risk: "जोखिम", switch: "इस ट्रेन पर जाएँ", access_title: (s) => `${s} पर सहायता`,
+    fog_dense_fog: "घना कोहरा", fog_fog: "कोहरा", fog_mist: "धुंध", fog_clear: "साफ़ मौसम", lang_button: "English",
+  },
+};
+const STATE_LABEL_HI = {
+  ON_TRACK: "ठीक है", WATCH: "नज़र में", AT_RISK: "ख़तरे में", LIKELY_MISSED: "शायद छूटेगी", MISSED: "छूट गई", CONNECTED: "मिल गई",
+};
+
+function L(key, ...args) {
+  const v = UI[state.lang][key] ?? UI.en[key];
+  return typeof v === "function" ? v(...args) : v;
+}
+
+function applyLang() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = L(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = L(el.dataset.i18nPh); });
+  const btn = $("lang-toggle");
+  if (btn) { btn.textContent = L("lang_button"); btn.lang = state.lang === "hi" ? "en" : "hi"; }
+}
+
+async function toggleLang() {
+  state.lang = state.lang === "hi" ? "en" : "hi";
+  localStorage.setItem("fogmode-lang", state.lang);
+  applyLang();
+  if (state.tripId) await tripAction("settings", { lang: state.lang }); // re-explains the trip in the new language
+}
 
 const STATE_LABEL = {
   ON_TRACK: "ON TRACK", WATCH: "WATCHING", AT_RISK: "AT RISK",
@@ -52,7 +124,8 @@ if ("serviceWorker" in navigator) {
 }
 
 function badge(st) {
-  return `<span class="badge st-${esc(st)}"><span class="dot"></span><span aria-hidden="true">${STATE_ICON[st] || ""}</span>${esc(STATE_LABEL[st] || st)}</span>`;
+  const label = state.lang === "hi" ? STATE_LABEL_HI[st] : STATE_LABEL[st];
+  return `<span class="badge st-${esc(st)}"><span class="dot"></span><span aria-hidden="true">${STATE_ICON[st] || ""}</span>${esc(label || st)}</span>`;
 }
 
 // ---- trip form ------------------------------------------------------------------------------
@@ -77,6 +150,8 @@ async function init() {
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", onModeChange));
   $("trip-form").addEventListener("submit", onCreate);
   $("delete-trip").addEventListener("click", onDelete);
+  $("lang-toggle").addEventListener("click", toggleLang);
+  applyLang();
   $("hero").addEventListener("click", onHeroClick);
   $("hero").addEventListener("change", onHeroChange);
   $("alternatives").addEventListener("click", onSwitchClick);
@@ -139,7 +214,7 @@ async function onCreate(e) {
       body: {
         from: c.from, via: c.via, to: c.to, date: $("f-date").value,
         leg1_train: $("f-leg1").value, leg2_train: leg2Train, leg2_date: leg2Date,
-        mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode, sleep: $("f-sleep").checked,
+        mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode, sleep: $("f-sleep").checked, lang: state.lang,
         scenario: mode === "demo" ? $("f-scenario").value : null,
       },
     });
@@ -201,6 +276,7 @@ function showTrip(view) {
   renderUpdates(view);
   renderInbox(view);
   renderLearned(view);
+  renderAccess(view);
   clearInterval(state.liveTimer);
   if (view.trip.mode === "live") {
     state.liveTimer = setInterval(() => openTrip(view.trip.trip_id), 30000);
@@ -232,39 +308,52 @@ function renderJourney(v) {
 
 function renderHero(v) {
   const s = v.latest;
-  if (!s) { $("hero").innerHTML = `<p class="muted">Waiting for the first check…</p>`; return; }
+  if (!s) { $("hero").innerHTML = `<p class="muted">${L("waiting")}</p>`; return; }
   const terminal = s.state === "MISSED" || s.state === "CONNECTED";
-  const stale = s.staleness_min == null ? "no reports yet" : `last update ${Math.round(s.staleness_min)} min ago`;
+  const stale = s.staleness_min == null ? L("no_reports") : L("last_update", Math.round(s.staleness_min));
+  const fogLabel = s.fog ? L(`fog_${s.fog.label.replace(" ", "_")}`) : "";
   $("hero").innerHTML = `
     <div>
-      <div class="label">${terminal ? "Outcome" : "Chance of missing"}</div>
-      <div class="big">${terminal ? (s.state === "MISSED" ? "Missed" : "Made it") : `${pct(s.p_miss)}<small>%</small>`}</div>
+      <div class="label">${terminal ? L("outcome") : L("chance_missing")}</div>
+      <div class="big">${terminal ? (s.state === "MISSED" ? L("missed") : L("made_it_short")) : `${pct(s.p_miss)}<small>%</small>`}</div>
     </div>
     <div>
       ${badge(s.state)}
-      ${s.held ? ` <span class="chip warn" title="Risk is high but the data is too patchy to alert yet">alert on hold: patchy data</span>` : ""}
-      ${!s.confident && !terminal ? ` <span class="chip warn">low confidence</span>` : ""}
+      ${s.held ? ` <span class="chip warn" title="${esc(L("held_tip"))}">${L("held_chip")}</span>` : ""}
+      ${!s.confident && !terminal ? ` <span class="chip warn">${L("low_conf")}</span>` : ""}
       <div class="headline">${esc(s.headline)}</div>
       <div class="facts">
-        <span>Est. arrival <strong>${hhmm(s.est_arrival)}</strong> (±${Math.round(s.arrival_sigma_min)} min)</span>
-        <span>Buffer <strong>${Math.round(s.slack_min)} min</strong></span>
+        <span>${L("est_arrival")} <strong>${hhmm(s.est_arrival)}</strong> (±${Math.round(s.arrival_sigma_min)} ${L("min")})</span>
+        <span>${L("buffer")} <strong>${Math.round(s.slack_min)} ${L("min")}</strong></span>
         <span>${esc(stale)}</span>
-        ${s.destination_eta && s.state !== "MISSED" ? `<span>Reach ${esc(v.trip.legs[1].to_code)} <strong>${hhmm(s.destination_eta)}</strong></span>` : ""}
-        ${v.trip.pending_alert ? `<span class="chip warn" title="Sleep mode is holding a ${esc(v.trip.pending_alert.kind)} alert">😴 alert held until ${hhmm(v.wake_at)}</span>` : ""}
-        ${s.fog ? `<span class="chip fog" title="${esc(s.fog.source)}${s.fog.visibility_m != null ? `: visibility about ${s.fog.visibility_m} m` : ""}">🌫 ${esc(s.fog.label)}${s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? (s.fog.visibility_m / 1000).toFixed(1) + " km" : s.fog.visibility_m + " m"}` : ""}</span>` : ""}
+        ${s.destination_eta && s.state !== "MISSED" ? `<span>${L("reach", esc(v.trip.legs[1].to_code))} <strong>${hhmm(s.destination_eta)}</strong></span>` : ""}
+        ${v.trip.pending_alert ? `<span class="chip warn">😴 ${L("alert_held", hhmm(v.wake_at))}</span>` : ""}
+        ${s.fog ? `<span class="chip fog" title="${esc(s.fog.source)}">🌫 ${esc(fogLabel)}${s.fog.visibility_m != null ? ` · ${s.fog.visibility_m >= 1000 ? (s.fog.visibility_m / 1000).toFixed(1) + " km" : s.fog.visibility_m + " m"}` : ""}</span>` : ""}
+        ${v.trip.mobility === "assisted" ? `<span class="chip">♿ ${L("mob_assisted")}</span>` : ""}
       </div>
       <div class="hero-actions">
         ${v.trip.made_it
-          ? `<span class="chip">✓ You told us you made it${v.trip.made_it.transfer_min ? ` (change took ${v.trip.made_it.transfer_min} min)` : ""}</span>`
-          : terminal ? "" : `<button id="made-it">I made my connection</button>
-             <input type="number" id="made-it-min" min="1" max="120" placeholder="change took (min)" aria-label="How many minutes the change took">`}
-        <label class="radio check"><input type="checkbox" id="sleep-toggle" ${v.trip.sleep ? "checked" : ""}> Sleep mode${v.trip.sleep ? ` (wake ${hhmm(v.wake_at)})` : ""}</label>
+          ? `<span class="chip">✓ ${L("told_made_it")}${v.trip.made_it.transfer_min ? ` (${L("change_took", v.trip.made_it.transfer_min)})` : ""}</span>`
+          : terminal ? "" : `<button id="made-it">${L("made_it_btn")}</button>
+             <input type="number" id="made-it-min" min="1" max="120" placeholder="${esc(L("change_ph"))}" aria-label="${esc(L("change_ph"))}">`}
+        <label class="radio check"><input type="checkbox" id="sleep-toggle" ${v.trip.sleep ? "checked" : ""}> ${L("sleep")}${v.trip.sleep ? ` (${L("wake", hhmm(v.wake_at))})` : ""}</label>
         ${v.trip.share_token
           ? `<div class="share-box"><input type="text" readonly id="share-url" value="${esc(shareUrl(v.trip.share_token))}" aria-label="Share link">
-               <button id="share-copy" class="small">Copy link</button><button id="share-off" class="small">Turn off</button></div>`
-          : `<button id="share-on" class="small" title="A read-only page for family: the journey and the risk, never your contact details">Share with family</button>`}
+               <button id="share-copy" class="small">${L("copy")}</button><button id="share-off" class="small">${L("turn_off")}</button></div>`
+          : `<button id="share-on" class="small" title="${esc(L("share_tip"))}">${L("share")}</button>`}
       </div>
     </div>`;
+}
+
+function renderAccess(v) {
+  const st = v.interchange, acc = st && st.access;
+  const show = v.trip.mobility === "assisted" && acc;
+  $("access-card").hidden = !show;
+  if (!show) return;
+  const name = state.lang === "hi" && st.name_hi ? st.name_hi : st.name;
+  $("access-title").textContent = L("access_title", name);
+  $("access-note").textContent = state.lang === "hi" ? acc.note_hi : acc.note_en;
+  $("access-lines").innerHTML = (acc[state.lang] || acc.en).map((l) => `<li>${esc(l)}</li>`).join("");
 }
 
 function renderControls(v, changed) {
@@ -430,14 +519,14 @@ function renderWhy(v) {
   const alts = (s && s.alternatives) || [];
   $("alternatives").innerHTML = alts.length ? `
     <div class="alts">
-      <h3>If you miss it: next trains to ${esc(alts[0].to_code)}</h3>
+      <h3>${L("alts_title", esc(alts[0].to_code))}</h3>
       <table class="table">
-        <thead><tr><th>Train</th><th>Departs</th><th>Reaches ${esc(alts[0].to_code)}</th><th>Your buffer</th><th>Risk</th><th></th></tr></thead>
+        <thead><tr><th>${L("th_train")}</th><th>${L("th_departs")}</th><th>${L("reach", esc(alts[0].to_code))}</th><th>${L("th_buffer")}</th><th>${L("th_risk")}</th><th></th></tr></thead>
         <tbody>${alts.map((a) => `<tr>
           <td><strong>${esc(a.train_no)}</strong> ${esc(a.train_name)}</td>
           <td>${hhmm(a.sched_dep)}${a.dep_platform ? ` <span class="chip">pf ${esc(a.dep_platform)}</span>` : ""}</td>
-          <td>${hhmm(a.sched_arr)} <span class="muted small">(+${a.later_by_min} min)</span></td><td>${a.buffer_min} min</td><td>${pct(a.p_miss)}%</td>
-          <td>${v.trip.made_it ? "" : `<button class="small" data-switch="${esc(a.train_no)}|${esc(a.date)}">Switch to this train</button>`}</td></tr>`).join("")}</tbody>
+          <td>${hhmm(a.sched_arr)} <span class="muted small">(+${a.later_by_min} ${L("min")})</span></td><td>${a.buffer_min} ${L("min")}</td><td>${pct(a.p_miss)}%</td>
+          <td>${v.trip.made_it ? "" : `<button class="small" data-switch="${esc(a.train_no)}|${esc(a.date)}">${L("switch")}</button>`}</td></tr>`).join("")}</tbody>
       </table>
     </div>` : "";
 }

@@ -9,7 +9,24 @@
       "transfer_max": 30,
       "platforms": 16,
       "lat": 28.643,
-      "lng": 77.219
+      "lng": 77.219,
+      "name_hi": "नई दिल्ली",
+      "access": {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [
+          "Lifts on platforms 1, 8 and 16.",
+          "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+          "Battery car between platforms: ask the station manager's office.",
+          "Rail Madad helpline 139 can also request help on arrival."
+        ],
+        "hi": [
+          "प्लेटफ़ॉर्म 1, 8 और 16 पर लिफ़्ट।",
+          "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+          "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+          "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"
+        ]
+      }
     },
     {
       "code": "LKO",
@@ -19,7 +36,24 @@
       "transfer_max": 25,
       "platforms": 9,
       "lat": 26.832,
-      "lng": 80.92
+      "lng": 80.92,
+      "name_hi": "लखनऊ चारबाग",
+      "access": {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [
+          "Lifts on platforms 1, 4 and 6.",
+          "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+          "Battery car between platforms: ask the station manager's office.",
+          "Rail Madad helpline 139 can also request help on arrival."
+        ],
+        "hi": [
+          "प्लेटफ़ॉर्म 1, 4 और 6 पर लिफ़्ट।",
+          "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+          "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+          "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"
+        ]
+      }
     },
     {
       "code": "GKP",
@@ -29,7 +63,24 @@
       "transfer_max": 20,
       "platforms": 10,
       "lat": 26.759,
-      "lng": 83.383
+      "lng": 83.383,
+      "name_hi": "गोरखपुर जं.",
+      "access": {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [
+          "Lifts on platforms 1 and 2.",
+          "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+          "Battery car between platforms: ask the station manager's office.",
+          "Rail Madad helpline 139 can also request help on arrival."
+        ],
+        "hi": [
+          "प्लेटफ़ॉर्म 1 और 2 पर लिफ़्ट।",
+          "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+          "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+          "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"
+        ]
+      }
     },
     {
       "code": "CNB",
@@ -39,7 +90,24 @@
       "transfer_max": 22,
       "platforms": 10,
       "lat": 26.454,
-      "lng": 80.351
+      "lng": 80.351,
+      "name_hi": "कानपुर सेंट्रल",
+      "access": {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [
+          "Lifts on platforms 1 and 5.",
+          "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+          "Battery car between platforms: ask the station manager's office.",
+          "Rail Madad helpline 139 can also request help on arrival."
+        ],
+        "hi": [
+          "प्लेटफ़ॉर्म 1 और 5 पर लिफ़्ट।",
+          "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+          "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+          "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"
+        ]
+      }
     },
     {
       "code": "PRYJ",
@@ -49,7 +117,24 @@
       "transfer_max": 20,
       "platforms": 10,
       "lat": 25.444,
-      "lng": 81.825
+      "lng": 81.825,
+      "name_hi": "प्रयागराज जं.",
+      "access": {
+        "note_en": "sample info for the demo, check with station staff",
+        "note_hi": "डेमो के लिए नमूना जानकारी, स्टेशन स्टाफ़ से पुष्टि करें",
+        "en": [
+          "Lifts on platforms 1 and 6.",
+          "Free wheelchair and a porter can be booked at the enquiry counter on platform 1.",
+          "Battery car between platforms: ask the station manager's office.",
+          "Rail Madad helpline 139 can also request help on arrival."
+        ],
+        "hi": [
+          "प्लेटफ़ॉर्म 1 और 6 पर लिफ़्ट।",
+          "प्लेटफ़ॉर्म 1 के पूछताछ काउंटर पर मुफ़्त व्हीलचेयर और कुली बुक कर सकते हैं।",
+          "प्लेटफ़ॉर्म के बीच बैटरी कार: स्टेशन मैनेजर कार्यालय से पूछें।",
+          "Rail Madad हेल्पलाइन 139 पर भी पहुँचने पर सहायता माँग सकते हैं।"
+        ]
+      }
     }
   ],
   "trains": [
