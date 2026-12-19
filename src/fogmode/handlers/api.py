@@ -18,6 +18,8 @@ Routes (all JSON):
   GET    /api/share/{token}        what the share link shows (no contact details)
   POST   /api/status               live running-status report (feed adapter / manual)
   GET    /api/scoreboard[?nights=]  Fog Mode vs a naive alerter, plus calibration
+  GET    /api/railradar            real-train data: on/off and this month's request budget
+  (GET /api/trains and /api/connections take &source=railradar for real trains)
 """
 
 from __future__ import annotations
@@ -48,12 +50,13 @@ def _catalog(svc, params, qs, body):
 
 def _trains(svc, params, qs, body):
     _need(qs, "from", "via", "date")
-    return 200, service.leg1_options(svc, qs["from"], qs["via"], qs["date"])
+    return 200, service.leg1_options(svc, qs["from"], qs["via"], qs["date"], qs.get("source"))
 
 
 def _connections(svc, params, qs, body):
     _need(qs, "from", "via", "to", "date", "leg1_train")
-    return 200, service.leg2_options(svc, qs["from"], qs["via"], qs["to"], qs["date"], qs["leg1_train"])
+    return 200, service.leg2_options(svc, qs["from"], qs["via"], qs["to"], qs["date"], qs["leg1_train"],
+                                     qs.get("source"))
 
 
 def _list_trips(svc, params, qs, body):
@@ -108,6 +111,12 @@ def _shared(svc, params, qs, body):
     return 200, service.shared_view(svc, params["token"])
 
 
+def _railradar(svc, params, qs, body):
+    from ..railradar import status
+
+    return 200, status(svc.railradar)
+
+
 def _scoreboard(svc, params, qs, body):
     from ..evaluation import cached_scoreboard
 
@@ -137,6 +146,7 @@ ROUTES: list[Route] = [
     ("GET", re.compile(r"^/api/share/(?P<token>[A-Za-z0-9_-]{8,40})$"), _shared),
     ("POST", re.compile(r"^/api/status$"), _status),
     ("GET", re.compile(r"^/api/scoreboard$"), _scoreboard),
+    ("GET", re.compile(r"^/api/railradar$"), _railradar),
 ]
 
 

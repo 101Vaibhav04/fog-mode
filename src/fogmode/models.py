@@ -93,6 +93,7 @@ class TimetableEntry:
     arr_day_offset: int = 0
     dep_platform: str | None = None
     arr_platform: str | None = None
+    origin_day_offset: int = 0  # days between the train leaving its origin and leaving from_code
 
 
 @dataclass
@@ -108,6 +109,7 @@ class Leg:
     dep_platform: str | None = None
     arr_platform: str | None = None
     feed_key: str = ""
+    origin_date: str | None = None  # the date the train left its origin (live-status lookups need it)
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
@@ -129,6 +131,7 @@ class Leg:
             dep_platform=d.get("dep_platform"),
             arr_platform=d.get("arr_platform"),
             feed_key=d.get("feed_key", ""),
+            origin_date=d.get("origin_date"),
         )
 
 
@@ -152,6 +155,8 @@ class Trip:
     switches: list[dict[str, Any]] = field(default_factory=list)  # connections they moved away from
     share_token: str | None = None  # read-only link for family / whoever is picking them up
     lang: str = "en"  # language of the explanation and alerts: "en" or "hi"
+    source: str = "sample"  # "sample" (invented demo timetable) or "railradar" (real trains)
+    last_polled_at: datetime | None = None  # last live-status poll (real trains)
 
     @property
     def leg1(self) -> Leg:
@@ -184,6 +189,8 @@ class Trip:
             "switches": list(self.switches),
             "share_token": self.share_token,
             "lang": self.lang,
+            "source": self.source,
+            "last_polled_at": fmt_dt(self.last_polled_at) if self.last_polled_at else None,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -212,6 +219,8 @@ class Trip:
             switches=list(meta.get("switches") or []),
             share_token=meta.get("share_token"),
             lang=meta.get("lang") or "en",
+            source=meta.get("source") or "sample",
+            last_polled_at=parse_dt(meta["last_polled_at"]) if meta.get("last_polled_at") else None,
         )
 
 

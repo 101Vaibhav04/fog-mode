@@ -6,3 +6,5 @@ __pycache__/
 .ruff_cache/
 .fogmode/
 .aws-sam/
+# Secrets: the RailRadar key lives here and must never be committed (the repo is public)
+.env

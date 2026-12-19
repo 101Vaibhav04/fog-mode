@@ -32,7 +32,7 @@
       <section class="card">
         <h2 data-i18n="plan">Plan a trip</h2>
         <form id="trip-form" autocomplete="off">
-          <label><span data-i18n="route">Route</span>
+          <label id="f-corridor-wrap"><span data-i18n="route">Route</span>
             <select id="f-corridor" required></select>
           </label>
           <label><span data-i18n="date">Date of first train</span>
@@ -64,6 +64,16 @@
             <label class="radio"><input type="radio" name="mode" value="demo" checked> <span data-i18n="mode_demo">Demo (simulated fog)</span></label>
             <label class="radio"><input type="radio" name="mode" value="live"> <span data-i18n="mode_live">Live (real clock)</span></label>
           </fieldset>
+          <div id="f-real-wrap" hidden>
+            <label class="radio check"><input type="checkbox" id="f-real"> <span data-i18n="real_trains">Real trains (RailRadar, unofficial)</span></label>
+            <div class="row3" id="f-real-codes" hidden>
+              <label><span data-i18n="from_code">From</span><input type="text" id="f-from" placeholder="NDLS" maxlength="6" autocapitalize="characters"></label>
+              <label><span data-i18n="via_code">Change at</span><input type="text" id="f-via" placeholder="LKO" maxlength="6" autocapitalize="characters"></label>
+              <label><span data-i18n="to_code">To</span><input type="text" id="f-to" placeholder="GKP" maxlength="6" autocapitalize="characters"></label>
+            </div>
+            <button type="button" id="f-find" class="small" hidden data-i18n="find_real">Find real trains</button>
+            <p class="hint" id="f-real-note"></p>
+          </div>
           <label id="f-scenario-wrap"><span data-i18n="scenario">Fog scenario</span>
             <select id="f-scenario"></select>
           </label>

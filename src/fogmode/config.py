@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
+from typing import Any
 
 from .engine import DEFAULT_PARAMS, Params
 from .ports import EventBus, Notifier, Scheduler, Table
@@ -23,6 +24,7 @@ class Services:
     timetable: Timetable
     params: Params = DEFAULT_PARAMS
     weather: WeatherProvider = NoWeather()
+    railradar: Any = None  # RailRadar client when RAILRADAR_API_KEY is set (real trains), else None
 
 
 _services: Services | None = None
@@ -51,7 +53,18 @@ def build_local(data_file: str | None = None, raise_errors: bool = False) -> Ser
         timetable=Timetable.load(os.environ.get("FOGMODE_TIMETABLE")),
         # Live trips ask Open-Meteo; FOGMODE_WEATHER=off (tests, offline demos) skips it.
         weather=NoWeather() if os.environ.get("FOGMODE_WEATHER", "open-meteo") == "off" else OpenMeteo(),
+        railradar=_railradar(table),
     )
+
+
+def _railradar(table: Table) -> Any:
+    """Real train data stays off unless a key is configured (FOGMODE_RAILRADAR=off forces it off)."""
+    if os.environ.get("FOGMODE_RAILRADAR") == "off":
+        return None
+    from .railradar import RailRadar, load_key
+
+    key = load_key()
+    return RailRadar(key, table) if key else None
 
 
 def get_services() -> Services:

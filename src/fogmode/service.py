@@ -15,7 +15,7 @@ from .i18n import LANGS, SMS_LIMIT, lang_or_default, station_name, t
 from .models import MOBILITY_PROFILES, Alert, AlertKind, FogForecast, Observation, State, Station, Trip
 from .scenarios import SCENARIOS
 from .timetable import TimetableError
-from .timeutil import add_minutes, fmt_dt, hhmm, minutes_between, now_ist, parse_day, parse_dt
+from .timeutil import add_minutes, combine, fmt_dt, hhmm, minutes_between, now_ist, parse_day, parse_dt
 from .weather import DEMO_VISIBILITY, simulated_forecast
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -44,14 +44,33 @@ def catalog(svc: Services) -> dict[str, Any]:
     }
 
 
-def leg1_options(svc: Services, from_code: str, via: str, day: str) -> list[dict[str, Any]]:
-    tt = svc.timetable
+SOURCES = ("sample", "railradar")
+
+
+def timetable_for(svc: Services, source: str | None):
+    """The sample timetable, or real trains from RailRadar (only when a key is configured)."""
+    if source in (None, "", "sample"):
+        return svc.timetable
+    if source != "railradar":
+        raise ServiceError(f"source must be one of {', '.join(SOURCES)}")
+    if svc.railradar is None:
+        raise ServiceError("Real train data is off: add RAILRADAR_API_KEY to a local .env file and restart", 409)
+    return svc.railradar.timetable
+
+
+def leg1_options(svc: Services, from_code: str, via: str, day: str, source: str | None = None) -> list[dict[str, Any]]:
+    tt = timetable_for(svc, source)
     _check_day(day)
+    if source == "railradar":
+        start = combine(day, "00:00")
+        return [leg.to_dict() for leg in tt.departures(from_code.upper(), via.upper(), start, 24)
+                if leg.date == parse_day(day).isoformat()]
     return [tt.make_leg(e, day, 1).to_dict() for e in tt.trains(from_code, via)]
 
 
-def leg2_options(svc: Services, from_code: str, via: str, to: str, day: str, leg1_train: str) -> list[dict]:
-    tt = svc.timetable
+def leg2_options(svc: Services, from_code: str, via: str, to: str, day: str, leg1_train: str,
+                 source: str | None = None) -> list[dict]:
+    tt = timetable_for(svc, source)
     _check_day(day)
     try:
         leg1 = tt.make_leg(tt.entry(leg1_train, from_code, via), day, 1)
@@ -72,7 +91,10 @@ def _check_day(day: str) -> None:
 
 
 def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
-    tt = svc.timetable
+    source = body.get("source") or "sample"
+    tt = timetable_for(svc, source)
+    if source == "railradar":
+        body = {**body, "mode": "live", **{k: str(body.get(k) or "").upper() for k in ("from", "via", "to")}}
     required = ("from", "via", "to", "date", "leg1_train", "leg2_train")
     missing = [k for k in required if not body.get(k)]
     if missing:
@@ -107,6 +129,11 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
             f"Train {body['leg2_train']} is not a feasible connection after {leg1.train_no} at {leg1.to_code}"
         )
     leg2 = match[0]
+    if source == "railradar":
+        try:  # the full schedule tells us the day the connection leaves its origin (for live status)
+            leg2 = tt.make_leg(tt.entry(leg2.train_no, leg2.from_code, leg2.to_code), leg2.date, 2)
+        except TimetableError as e:
+            raise ServiceError(str(e)) from None
 
     now = now_ist()
     if mode == "live" and now >= leg2.sched_dep:
@@ -127,6 +154,7 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
         created_at=now,
         sleep=bool(body.get("sleep")),
         lang=_lang(body.get("lang")),
+        source=source,
     )
     svc.repo.save_trip(trip)
     svc.notifier.subscribe(trip_id, contact)
@@ -184,7 +212,7 @@ def switch_connection(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip
     if not train_no:
         raise ServiceError("Missing field: train_no")
     now = _trip_now(svc, trip)
-    options = svc.timetable.connection_options(trip.leg1, trip.leg2.to_code, hours=24)
+    options = timetable_for(svc, trip.source).connection_options(trip.leg1, trip.leg2.to_code, hours=24)
     match = [o["leg"] for o in options if o["leg"].train_no == train_no and (not day or o["leg"].date == day)]
     match = [leg for leg in match if leg.sched_dep > now and leg.sched_dep > trip.leg2.sched_dep]
     if not match:
@@ -297,7 +325,7 @@ def shared_view(svc: Services, token: str) -> dict[str, Any]:
                                         "dep_platform", "arr_platform")}
         for leg in trip.legs
     ]
-    tt = svc.timetable
+    tt = timetable_for(svc, trip.source)
     return {
         "mode": trip.mode,
         "state": trip.state,
@@ -347,7 +375,7 @@ def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
     trip = repo.get_trip(trip_id)
     if not trip:
         raise ServiceError("Trip not found", 404)
-    station = svc.timetable.station(trip.interchange)
+    station = timetable_for(svc, trip.source).station(trip.interchange)
     history = [
         {
             "at": s["at"],
@@ -422,6 +450,50 @@ def record_observation(svc: Services, obs: Observation) -> None:
     if obs.arrived:
         learn_from_arrival(svc, obs)
     _publish_observation(svc, obs)
+
+
+# ---- real trains: poll RailRadar while a trip is in progress -------------------------------------
+
+POLL_EVERY_MIN = 15
+
+
+def poll_real_trains(svc: Services, now: datetime | None = None) -> dict[str, Any]:
+    """Fetch running status for live real-train trips. Called every scheduler tick; each trip is polled at
+    most every 15 minutes, only from 30 min before the first train leaves until its connection has gone."""
+    if svc.railradar is None:
+        return {"enabled": False, "polled": 0}
+    from .railradar import RailRadarError
+
+    now = now or now_ist()
+    polled, errors = 0, []
+    for trip in svc.repo.list_trips("live"):
+        if trip.source != "railradar" or trip.state in State.TERMINAL:
+            continue
+        leg1, leg2 = trip.leg1, trip.leg2
+        if not (leg1.sched_dep - timedelta(minutes=30) <= now <= leg2.sched_dep + timedelta(minutes=30)):
+            continue
+        if trip.last_polled_at and minutes_between(trip.last_polled_at, now) < POLL_EVERY_MIN:
+            continue
+        trip.last_polled_at = now
+        svc.repo.save_trip_meta(trip)
+        try:
+            targets = [(leg1, leg1.to_code)]
+            if minutes_between(now, leg2.sched_dep) <= 45:  # the connection's own delay matters near the end
+                targets.append((leg2, leg2.from_code))
+            for leg, code in targets:
+                obs = svc.railradar.observation(leg, code, now)
+                polled += 1
+                if obs and not _seen(svc, obs):
+                    record_observation(svc, obs)
+        except RailRadarError as e:
+            errors.append(f"{trip.trip_id}: {e}")
+    return {"enabled": True, "polled": polled, "errors": errors, **svc.railradar.status()}
+
+
+def _seen(svc: Services, obs: Observation) -> bool:
+    """A cached or unchanged status should not count as a fresh report."""
+    return any(o.reported_at == obs.reported_at and o.delay_min == obs.delay_min and o.arrived == obs.arrived
+               for o in svc.repo.observations(obs.feed_key))
 
 
 # ---- learning: which sources to trust, how long changes really take -----------------------------
@@ -503,7 +575,7 @@ def _publish_observation(svc: Services, obs: Observation) -> None:
 
 
 def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluation | None:
-    repo, tt, params = svc.repo, svc.timetable, svc.params
+    repo, params = svc.repo, svc.params
     trip = repo.get_trip(trip_id)
     if not trip or trip.state in State.TERMINAL:
         return None
@@ -511,6 +583,10 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         now = trip.last_eval_at  # late / out-of-order event: never move the clock backwards
 
     leg1, leg2 = trip.leg1, trip.leg2
+    try:
+        tt = timetable_for(svc, trip.source)
+    except ServiceError:
+        return None  # real-train trip, but the RailRadar key was removed: nothing to check against
     station = tt.station(leg1.to_code)
     candidates = tt.departures(leg2.from_code, leg2.to_code, leg1.sched_arr, params.alt_horizon_h)
     fog = trip_fog(svc, trip)
@@ -626,7 +702,7 @@ def trip_fog(svc: Services, trip: Trip) -> FogForecast | None:
     if trip.mode == "demo":
         vis = DEMO_VISIBILITY.get(trip.scenario or "")
         return simulated_forecast(vis, fmt_dt(trip.leg1.sched_arr)[:16]) if vis is not None else None
-    return svc.weather.forecast(svc.timetable.station(trip.interchange), trip.leg1.sched_arr)
+    return svc.weather.forecast(timetable_for(svc, trip.source).station(trip.interchange), trip.leg1.sched_arr)
 
 
 def format_alert(
@@ -683,7 +759,7 @@ def format_sms(trip: Trip, ev: engine.Evaluation, kind: str, wake: bool = False)
 
 
 def _buffer(svc: Services, trip: Trip) -> float:
-    st = svc.timetable.station(trip.interchange)
+    st = timetable_for(svc, trip.source).station(trip.interchange)
     gap = minutes_between(trip.leg1.sched_arr, trip.leg2.sched_dep)
     return max(10.0, gap - st.transfer_typical)
 

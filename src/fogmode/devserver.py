@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_services
-from .handlers import api
+from .handlers import api, feed_poller
 from .models import State
 from .timeutil import now_ist
 
@@ -44,6 +44,9 @@ def _ticker(stop: threading.Event) -> None:
     svc = get_services()
     while not stop.wait(TICK_SECONDS):
         try:
+            polled = feed_poller.handler()
+            if polled.get("polled"):
+                log.info("RailRadar: %d request(s), %s left this month", polled["polled"], polled.get("remaining"))
             n = svc.scheduler.tick(now_ist())
             if n:
                 log.info("scheduler tick: checked %d live trip(s)", n)
@@ -64,6 +67,7 @@ async def lifespan(app: FastAPI):
     thread = threading.Thread(target=_ticker, args=(stop,), daemon=True, name="fogmode-ticker")
     thread.start()
     log.info("Fog Mode dev server ready. Data file: %s", os.environ.get("FOGMODE_DATA_FILE"))
+    log.info("Real train data (RailRadar): %s", "ON" if svc.railradar else "off (no RAILRADAR_API_KEY in .env)")
     yield
     stop.set()
 

@@ -29,6 +29,9 @@ const UI = {
     alts_title: (c) => `If you miss it: next trains to ${c}`, th_train: "Train", th_departs: "Departs", th_buffer: "Your buffer",
     th_risk: "Risk", switch: "Switch to this train", access_title: (s) => `Help at ${s}`,
     fog_dense_fog: "dense fog", fog_fog: "fog", fog_mist: "mist", fog_clear: "clear", lang_button: "हिन्दी",
+    real_trains: "Real trains (RailRadar, unofficial)", from_code: "From", via_code: "Change at", to_code: "To",
+    find_real: "Find real trains", rr_budget: (n, of) => `Station codes, e.g. NDLS, LKO, GKP. Crowdsourced running status, not official. ${n} of ${of} free requests left this month.`,
+    rr_off: "Real trains are off: add RAILRADAR_API_KEY to a local .env file and restart the server.",
   },
   hi: {
     tagline: "घर के लिए दो ट्रेनें, और पहली देरी से? कनेक्शन ख़तरे में हो तो हम पहले ही बता देंगे, और कौन-सी ट्रेन लें।",
@@ -51,6 +54,9 @@ const UI = {
     alts_title: (c) => `छूट जाए तो: ${c} के लिए अगली ट्रेनें`, th_train: "ट्रेन", th_departs: "छूटती है", th_buffer: "बचा समय",
     th_risk: "जोखिम", switch: "इस ट्रेन पर जाएँ", access_title: (s) => `${s} पर सहायता`,
     fog_dense_fog: "घना कोहरा", fog_fog: "कोहरा", fog_mist: "धुंध", fog_clear: "साफ़ मौसम", lang_button: "English",
+    real_trains: "असली ट्रेनें (RailRadar, अनौपचारिक)", from_code: "कहाँ से", via_code: "कहाँ बदलेंगे", to_code: "कहाँ तक",
+    find_real: "असली ट्रेनें खोजें", rr_budget: (n, of) => `स्टेशन कोड, जैसे NDLS, LKO, GKP। यात्रियों से मिली रनिंग स्टेटस, आधिकारिक नहीं। इस महीने ${of} में से ${n} मुफ़्त अनुरोध बाक़ी।`,
+    rr_off: "असली ट्रेनें बंद हैं: लोकल .env फ़ाइल में RAILRADAR_API_KEY डालें और सर्वर फिर से चालू करें।",
   },
 };
 const STATE_LABEL_HI = {
@@ -144,7 +150,10 @@ async function init() {
   $("f-date").value = tomorrow.toISOString().slice(0, 10);
 
   $("f-corridor").addEventListener("change", loadLeg1);
-  $("f-date").addEventListener("change", loadLeg1);
+  $("f-date").addEventListener("change", () => { if (!realTrains()) loadLeg1(); });
+  $("f-real").addEventListener("change", onRealChange);
+  $("f-find").addEventListener("click", () => { $("form-error").textContent = ""; loadLeg1(); });
+  refreshRailRadar();
   $("f-leg1").addEventListener("change", loadLeg2);
   $("f-scenario").addEventListener("change", showScenarioDesc);
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", onModeChange));
@@ -163,13 +172,30 @@ async function init() {
   if (first) openTrip(first.trip_id);
 }
 
+function realTrains() {
+  return !$("f-real-wrap").hidden && $("f-real").checked;
+}
+
 function corridor() {
+  if (realTrains()) {
+    const code = (id) => $(id).value.trim().toUpperCase();
+    return { from: code("f-from"), via: code("f-via"), to: code("f-to"), source: "railradar" };
+  }
   return state.catalog.corridors[Number($("f-corridor").value)];
 }
 
+const srcParam = (c) => (c.source ? `&source=${c.source}` : "");
+
 async function loadLeg1(preferred) {
   const c = corridor();
-  const trains = await api(`/trains?from=${c.from}&via=${c.via}&date=${$("f-date").value}`);
+  if (c.source && !(c.from && c.via && c.to)) { $("f-leg1").innerHTML = ""; $("f-leg2").innerHTML = ""; return; }
+  let trains;
+  try {
+    trains = await api(`/trains?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&date=${$("f-date").value}${srcParam(c)}`);
+  } catch (err) {
+    $("form-error").textContent = err.message;
+    trains = [];
+  }
   $("f-leg1").innerHTML = trains.map((t) =>
     `<option value="${esc(t.train_no)}">${esc(t.train_no)} ${esc(t.train_name)}: ${hhmm(t.sched_dep)} → ${hhmm(t.sched_arr)}</option>`
   ).join("");
@@ -181,7 +207,14 @@ async function loadLeg2(preferred) {
   const c = corridor();
   const leg1 = $("f-leg1").value;
   if (!leg1) { $("f-leg2").innerHTML = ""; return; }
-  const opts = await api(`/connections?from=${c.from}&via=${c.via}&to=${c.to}&date=${$("f-date").value}&leg1_train=${leg1}`);
+  let opts;
+  try {
+    opts = await api(`/connections?from=${encodeURIComponent(c.from)}&via=${encodeURIComponent(c.via)}&to=${encodeURIComponent(c.to)}&date=${$("f-date").value}&leg1_train=${encodeURIComponent(leg1)}${srcParam(c)}`);
+  } catch (err) {
+    $("form-error").textContent = err.message;
+    opts = [];
+  }
+  if (c.source) refreshRailRadar();
   $("f-leg2").innerHTML = opts.map((o) =>
     `<option value="${esc(o.train_no)}|${esc(o.date)}">${esc(o.train_no)} ${esc(o.train_name)}: ${hhmm(o.sched_dep)} (gap ${o.gap_min} min, buffer ${o.buffer_min})</option>`
   ).join("") || `<option value="">No connections within 12 h</option>`;
@@ -195,6 +228,28 @@ function onModeChange() {
   const live = document.querySelector("input[name=mode]:checked").value === "live";
   $("f-scenario-wrap").hidden = live;
   $("f-scenario-desc").hidden = live;
+  $("f-real-wrap").hidden = !live;
+  if (!live) $("f-real").checked = false;
+  onRealChange();
+}
+
+async function refreshRailRadar() {
+  try { state.railradar = await api("/railradar"); } catch (_) { state.railradar = { enabled: false }; }
+  const rr = state.railradar;
+  $("f-real").disabled = !rr.enabled;
+  $("f-real-note").textContent = rr.enabled
+    ? L("rr_budget", rr.remaining, rr.limit)
+    : L("rr_off");
+}
+
+function onRealChange() {
+  const real = realTrains();
+  $("f-real-codes").hidden = !real;
+  $("f-find").hidden = !real;
+  $("f-corridor-wrap").hidden = real;
+  $("f-leg1").innerHTML = "";
+  $("f-leg2").innerHTML = "";
+  if (!real) loadLeg1();
 }
 
 function showScenarioDesc() {
@@ -212,7 +267,7 @@ async function onCreate(e) {
     const view = await api("/trips", {
       method: "POST",
       body: {
-        from: c.from, via: c.via, to: c.to, date: $("f-date").value,
+        from: c.from, via: c.via, to: c.to, source: c.source, date: $("f-date").value,
         leg1_train: $("f-leg1").value, leg2_train: leg2Train, leg2_date: leg2Date,
         mobility: $("f-mobility").value, contact: $("f-contact").value.trim(), mode, sleep: $("f-sleep").checked, lang: state.lang,
         scenario: mode === "demo" ? $("f-scenario").value : null,

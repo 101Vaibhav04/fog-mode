@@ -1,0 +1,164 @@
+"""Real trains via RailRadar, against a fake HTTP server. The JSON below is TEST DATA in the shape of
+RailRadar's documented responses (invented train numbers 99xxx), not real schedules."""
+
+import io
+import json
+import time
+from datetime import timedelta
+
+import pytest
+
+from fogmode import service
+from fogmode.config import build_local, set_services
+from fogmode.railradar import QUOTA_LIMIT, QuotaExceeded, RailRadar, load_key, parse_live, status
+from fogmode.timeutil import IST, combine
+
+SCHEDULES = {
+    "99001": {"data": {"trainNumber": "99001", "trainName": "Test Night Express", "route": [
+        {"station": {"code": "NDLS", "name": "New Delhi", "lat": 28.64, "lng": 77.22},
+         "arrival": None, "departure": "22:15", "day": 1, "platform": "8"},
+        {"station": {"code": "LKO", "name": "Lucknow Charbagh", "lat": 26.83, "lng": 80.92},
+         "arrival": "06:20", "departure": "06:30", "day": 2, "platform": "1"},
+        {"station": {"code": "GKP", "name": "Gorakhpur", "lat": 26.76, "lng": 83.38},
+         "arrival": "11:00", "departure": None, "day": 2}]}},
+    "99003": {"data": {"trainNumber": "99003", "trainName": "Test Intercity", "route": [
+        {"stationCode": "BSB", "stationName": "Varanasi", "departure": "01:00", "day": 1},
+        {"stationCode": "LKO", "stationName": "Lucknow Charbagh", "arrival": "07:05", "departure": "07:15",
+         "day": 1, "platform": "6"},
+        {"stationCode": "GKP", "stationName": "Gorakhpur", "arrival": "12:25", "day": 1}]}},
+}
+BETWEEN = {"data": {"trains": [
+    {"trainNumber": "99003", "trainName": "Test Intercity", "fromStation": {"code": "LKO", "departure": "07:15"},
+     "toStation": {"code": "GKP", "arrival": "12:25"}},
+    {"trainNumber": "99005", "trainName": "Test Mail", "departureTime": "09:15", "arrivalTime": "14:25"},
+]}}
+
+
+def live(delay, updated, arrived=False):
+    stop = {"stationCode": "LKO", "scheduledArrival": "06:20", "delayArrival": delay}
+    if arrived:
+        stop["actualArrival"] = updated
+    return {"data": {"trainNumber": "99001", "delayMinutes": delay, "lastUpdatedAt": updated,
+                     "route": [{"stationCode": "NDLS", "delayDeparture": 0}, stop]}}
+
+
+class FakeRailRadar:
+    def __init__(self):
+        self.calls = []
+        self.live = live(10, "2026-12-21T00:30:00+05:30")
+
+    def __call__(self, req, timeout):
+        url = req.full_url
+        self.calls.append(url)
+        assert req.headers.get("X-api-key") == "test-key"
+        path = url.split("/v1", 1)[1]
+        if path.startswith("/trains/between/LKO/GKP"):
+            body = BETWEEN
+        elif "/live" in path:
+            body = self.live
+        else:
+            body = SCHEDULES[path.split("/")[2].split("?")[0]]
+        return io.BytesIO(json.dumps(body).encode())
+
+
+@pytest.fixture
+def rr(monkeypatch):
+    fake = FakeRailRadar()
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    svc = build_local(raise_errors=True)
+    svc.railradar = RailRadar("test-key", svc.table)
+    set_services(svc)
+    yield svc, fake
+    set_services(None)
+
+
+REAL_TRIP = {"source": "railradar", "from": "ndls", "via": "lko", "to": "gkp", "date": "2026-12-20",
+             "leg1_train": "99001", "leg2_train": "99003"}
+
+
+def test_key_comes_from_env_or_dotenv(tmp_path, monkeypatch):
+    monkeypatch.delenv("RAILRADAR_API_KEY", raising=False)
+    env = tmp_path / ".env"
+    assert load_key(env) is None
+    env.write_text("OTHER=1\nRAILRADAR_API_KEY='abc123'\n", encoding="utf-8")
+    assert load_key(env) == "abc123"
+    monkeypatch.setenv("RAILRADAR_API_KEY", "from-env")
+    assert load_key(env) == "from-env"
+
+
+def test_off_without_a_key(svc):
+    assert svc.railradar is None
+    assert status(None)["enabled"] is False
+    with pytest.raises(service.ServiceError, match="RAILRADAR_API_KEY"):
+        service.create_trip(svc, REAL_TRIP)
+
+
+def test_real_trip_from_schedules(rr):
+    svc, fake = rr
+    trip = service.create_trip(svc, REAL_TRIP)
+    l1, l2 = trip.legs
+    assert trip.mode == "live" and trip.source == "railradar"
+    assert (l1.train_no, l1.from_code, l1.to_code) == ("99001", "NDLS", "LKO")
+    assert l1.sched_arr == combine("2026-12-21", "06:20") and l1.arr_platform == "1"
+    assert l2.train_no == "99003" and l2.dep_platform == "6" and l2.origin_date == "2026-12-21"
+    st = svc.railradar.timetable.station("LKO")
+    assert st.name == "Lucknow Charbagh" and st.lat == 26.83
+    view = service.trip_view(svc, trip.trip_id)
+    assert view["latest"] is not None  # evaluated straight away
+    assert "RAILRADAR_API_KEY" not in json.dumps(view) and "test-key" not in json.dumps(view)
+
+
+def test_poller_feeds_real_status_and_respects_the_cadence(rr, monkeypatch):
+    svc, fake = rr
+    trip = service.create_trip(svc, REAL_TRIP)
+    t0 = combine("2026-12-21", "00:40")
+    out = service.poll_real_trains(svc, t0)
+    assert out["polled"] == 1
+    obs = svc.repo.observations(trip.leg1.feed_key)
+    assert obs[-1].source == "RailRadar (unofficial)" and obs[-1].delay_min == 10
+    snaps = svc.repo.snapshots(trip.trip_id)
+    assert snaps[-1]["last_reported_delay"] == 10
+
+    used = svc.railradar.used()
+    assert service.poll_real_trains(svc, t0 + timedelta(minutes=5))["polled"] == 0  # every 15 min only
+    assert svc.railradar.used() == used
+
+    fake.live = live(55, "2026-12-21T05:50:00+05:30", arrived=False)
+    real_time = time.time
+    monkeypatch.setattr("fogmode.railradar.time.time", lambda: real_time() + 3600)  # the 10-min cache expires
+    service.poll_real_trains(svc, combine("2026-12-21", "05:55"))
+    assert svc.repo.observations(trip.leg1.feed_key)[-1].delay_min == 55
+
+
+def test_poller_stays_quiet_outside_the_trip_window(rr):
+    svc, fake = rr
+    service.create_trip(svc, REAL_TRIP)
+    before = len(fake.calls)
+    assert service.poll_real_trains(svc, combine("2026-12-20", "12:00"))["polled"] == 0
+    assert len(fake.calls) == before
+
+
+def test_cache_and_monthly_budget(rr):
+    svc, fake = rr
+    client = svc.railradar
+    client.schedule("99001")
+    client.schedule("99001")
+    assert sum("/trains/99001" in c and "live" not in c for c in fake.calls) == 1  # second one from cache
+    svc.table.put({"pk": "RAILRADAR#QUOTA", "sk": client._month(), "type": "quota", "count": QUOTA_LIMIT})
+    assert client.schedule("99001")["trainNumber"] == "99001"  # cached copies still work
+    with pytest.raises(QuotaExceeded):
+        client.schedule("99003")
+    assert client.status()["remaining"] == 0
+
+
+def test_parse_live_marks_arrival():
+    now = combine("2026-12-21", "07:00")
+    o = parse_live(live(38, "2026-12-21T06:58:00+05:30", arrived=True)["data"], "99001#2026-12-20", "LKO", now)
+    assert o.arrived and o.delay_min == 38 and o.reported_at.tzinfo is not None
+    assert o.reported_at.astimezone(IST).strftime("%H:%M") == "06:58"
+    assert parse_live({"route": []}, "k", "LKO", now) is None
+
+
+def test_repr_hides_the_key(rr):
+    svc, _ = rr
+    assert "test-key" not in repr(svc.railradar)
