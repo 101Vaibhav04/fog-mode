@@ -218,6 +218,21 @@ def made_it(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
         transfer = None
     now = _trip_now(svc, trip)
     trip.made_it = {"at": fmt_dt(now), "transfer_min": transfer}
+    same_platform = trip.leg1.arr_platform and trip.leg1.arr_platform == trip.leg2.dep_platform
+    if transfer is not None and not same_platform:
+        svc.repo.add_transfer_report(
+            trip.interchange,
+            trip_id,
+            {
+                "minutes": transfer,
+                "mobility": trip.mobility,
+                "normalized_min": round(transfer / svc.params.mobility_factor(trip.mobility), 1),
+                "arr_platform": trip.leg1.arr_platform,
+                "dep_platform": trip.leg2.dep_platform,
+                "at": fmt_dt(now),
+                "mode": trip.mode,
+            },
+        )
     trip.state = State.CONNECTED
     trip.pending_alert = None
     repo.save_trip_meta(trip)
@@ -293,6 +308,16 @@ def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
         "sim": sim,
         "scenario": SCENARIOS[trip.scenario].to_dict() if trip.scenario in SCENARIOS else None,
         "wake_at": fmt_dt(wake_time(trip)),
+        "learned": learned_view(svc, trip),
+    }
+
+
+def learned_view(svc: Services, trip: Trip) -> dict[str, Any]:
+    lt = learned_transfer(svc, trip.interchange, trip.mode)
+    return {
+        "scope": trip.mode,
+        "transfer": {"station": trip.interchange, "reports": lt[0], "mean_min": round(lt[1], 1)} if lt else None,
+        "sources": source_stats(svc, _scope(trip.leg1.feed_key)),
     }
 
 
@@ -319,9 +344,77 @@ def ingest_status(svc: Services, body: dict[str, Any], observed_at: datetime | N
         station=body.get("station"),
         arrived=bool(body.get("arrived")),
     )
-    svc.repo.add_observation(obs)
-    _publish_observation(svc, obs)
+    record_observation(svc, obs)
     return {"feed_key": obs.feed_key, "affected_trips": svc.repo.trip_ids_for_feed(obs.feed_key)}
+
+
+def record_observation(svc: Services, obs: Observation) -> None:
+    svc.repo.add_observation(obs)
+    if obs.arrived:
+        learn_from_arrival(svc, obs)
+    _publish_observation(svc, obs)
+
+
+# ---- learning: which sources to trust, how long changes really take -----------------------------
+
+TRUST_WINDOW_MIN = 180  # score reports made up to this long before the train arrived
+TRUST_MIN_REPORTS = 2
+
+
+def _scope(feed_key: str) -> str:
+    return "demo" if "#SIM#" in feed_key else "live"
+
+
+def learn_from_arrival(svc: Services, arrival: Observation) -> int:
+    """Now we know how late the train really was: score every recent report of it, per source."""
+    scored = 0
+    for o in svc.repo.observations(arrival.feed_key):
+        if o.arrived or o.reported_at >= arrival.reported_at:
+            continue
+        before = minutes_between(o.reported_at, arrival.reported_at)
+        if before > TRUST_WINDOW_MIN:
+            continue
+        # A report made long before arrival cannot know about delay still to come: allow more slack.
+        tolerance = 10 + 0.1 * before
+        error = abs(o.delay_min - arrival.delay_min)
+        scored += svc.repo.add_source_score(
+            _scope(arrival.feed_key),
+            {
+                "source": o.source,
+                "feed_key": o.feed_key,
+                "reported_at": fmt_dt(o.reported_at),
+                "error_min": round(error, 1),
+                "right": error <= tolerance,
+            },
+        )
+    return scored
+
+
+def source_stats(svc: Services, scope: str) -> list[dict[str, Any]]:
+    agg: dict[str, list[int]] = {}
+    for sc in svc.repo.source_scores(scope):
+        n_right = agg.setdefault(sc["source"], [0, 0])
+        n_right[0] += 1
+        n_right[1] += 1 if sc["right"] else 0
+    return [
+        {"source": src, "reports": n, "right": r, "trust": round((r + 1) / (n + 2), 3)}
+        for src, (n, r) in sorted(agg.items())
+    ]
+
+
+def source_trust(svc: Services, scope: str) -> dict[str, float]:
+    """How often each source has been right (smoothed); sources with too few scored reports are left out."""
+    return {s["source"]: s["trust"] for s in source_stats(svc, scope) if s["reports"] >= TRUST_MIN_REPORTS}
+
+
+def learned_transfer(svc: Services, station: str, mode: str) -> tuple[int, float, float] | None:
+    """(n, mean, sd) of change times travellers reported at this station, in light-bag minutes."""
+    xs = [r["normalized_min"] for r in svc.repo.transfer_reports(station) if r.get("mode") == mode]
+    if not xs:
+        return None
+    mean = sum(xs) / len(xs)
+    sd = (sum((x - mean) ** 2 for x in xs) / (len(xs) - 1)) ** 0.5 if len(xs) > 1 else 3.0
+    return len(xs), mean, max(1.5, sd)
 
 
 def _publish_observation(svc: Services, obs: Observation) -> None:
@@ -366,6 +459,8 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
         now=now,
         params=params,
         fog=fog,
+        trust=source_trust(svc, _scope(leg1.feed_key)),
+        learned_transfer=learned_transfer(svc, leg1.to_code, trip.mode),
     )
     trip.state = ev.state
     trip.last_eval_at = now
@@ -545,8 +640,7 @@ def _emit_window(svc: Services, trip: Trip, sim: dict[str, Any], t0: float, t1: 
         )
         sim["arrived"] = True
     for obs in sorted(reports, key=lambda o: o.reported_at):
-        svc.repo.add_observation(obs)
-        _publish_observation(svc, obs)
+        record_observation(svc, obs)
 
 
 def _start_sim(svc: Services, trip: Trip) -> dict[str, Any]:

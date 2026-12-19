@@ -143,9 +143,11 @@ def evaluate(
     now: datetime,
     params: Params = DEFAULT_PARAMS,
     fog: FogForecast | None = None,
+    trust: dict[str, float] | None = None,
+    learned_transfer: tuple[int, float, float] | None = None,
 ) -> Evaluation:
-    arr = estimate_arrival(leg1.sched_dep, leg1.sched_arr, obs1, now, params, fog.severity if fog else None)
-    tr = estimate_transfer(station, leg1.arr_platform, leg2.dep_platform, mobility, params)
+    arr = estimate_arrival(leg1.sched_dep, leg1.sched_arr, obs1, now, params, fog.severity if fog else None, trust)
+    tr = estimate_transfer(station, leg1.arr_platform, leg2.dep_platform, mobility, params, learned_transfer)
     shift = leg2_shift(obs2, now, params)
 
     est_arrival = leg1.sched_arr + timedelta(minutes=arr.delay_min)
@@ -243,9 +245,18 @@ def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: st
         )
     elif a.conflicting:
         x, y = a.conflict_values
-        lines.append(
-            f"Reports disagree ({x:.0f} vs {y:.0f} min late). Using {(x + y) / 2:.0f} min until one is confirmed."
-        )
+        (s1, s2), (t1, t2) = a.conflict_sources, a.conflict_trust
+        used = (t1 * x + t2 * y) / (t1 + t2)
+        if abs(t1 - t2) < 0.05:
+            lines.append(
+                f"Reports disagree ({x:.0f} vs {y:.0f} min late). Using {used:.0f} min until one is confirmed."
+            )
+        else:
+            lines.append(
+                f"Reports disagree ({s1}: {x:.0f} min, {s2}: {y:.0f} min late). The {s1} has been right "
+                f"{t1 * 100:.0f}% of the time lately and the {s2} {t2 * 100:.0f}%, so we use {used:.0f} min "
+                "until one is confirmed."
+            )
     else:
         lines.append(
             f"Train {leg1.train_no} is {a.last_reported_delay:.0f} min late "
@@ -288,7 +299,8 @@ def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: st
             f"Estimated arrival at {station.name}: {hhmm(ev.est_arrival)} (± {a.sigma_min:.0f} min)."
         )
 
-    rng = f"{tr.min_min:.0f}–{tr.max_min:.0f} min"
+    learned = f", based on {tr.reports} traveller report{'s' if tr.reports != 1 else ''} here" if tr.reports else ""
+    rng = f"{tr.min_min:.0f}–{tr.max_min:.0f} min{learned}"
     if tr.same_platform:
         lines.append(f"Both trains use platform {leg1.arr_platform}, so changing takes about {tr.mean_min:.0f} min.")
     elif tr.platform_known:

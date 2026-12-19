@@ -181,6 +181,7 @@ function showTrip(view) {
   renderChart(view);
   renderUpdates(view);
   renderInbox(view);
+  renderLearned(view);
   clearInterval(state.liveTimer);
   if (view.trip.mode === "live") {
     state.liveTimer = setInterval(() => openTrip(view.trip.trip_id), 30000);
@@ -429,6 +430,22 @@ function renderUpdates(v) {
         <td>${esc(o.source)}</td>
         <td>${clash ? `<span class="chip warn">disagrees with previous</span>` : ""}</td></tr>`;
     }).join("")}</tbody>` : `<tbody><tr><td class="muted">No running-status reports yet.</td></tr></tbody>`;
+}
+
+function renderLearned(v) {
+  const L = v.learned;
+  if (!L) return;
+  $("learned-scope").textContent = L.scope === "demo" ? "from demo trips only (kept apart from live data)" : "from live trips";
+  const tr = L.transfer;
+  const transfer = tr
+    ? `<p>Changing trains at <strong>${esc(tr.station)}</strong>: travellers reported <strong>${tr.mean_min} min</strong> on average (${tr.reports} report${tr.reports === 1 ? "" : "s"}, light-bag minutes). Fog Mode blends this with the timetable's typical change time.</p>`
+    : `<p class="muted">No change times reported at ${esc(v.trip.legs[0].to_code)} yet. Tap "I made my connection" and say how long the change took: the next traveller gets a better estimate.</p>`;
+  const rows = L.sources.map((s) => `<tr><td>${esc(s.source)}</td><td>${s.right} of ${s.reports}</td><td>${Math.round(s.trust * 100)}%</td></tr>`).join("");
+  const sources = rows
+    ? `<table class="table"><thead><tr><th>Source</th><th>Right when the train arrived</th><th>Trust</th></tr></thead><tbody>${rows}</tbody></table>
+       <p class="muted small">When two reports disagree, Fog Mode leans towards the source that has been right more often. A report counts as right if it was within 10 min of the real delay, plus 1 min for every 10 min it was made before arrival.</p>`
+    : `<p class="muted">No arrivals scored yet. Each time a train arrives, every report made about it in the last 3 hours is checked against the real delay.</p>`;
+  $("learned").innerHTML = transfer + sources;
 }
 
 function renderInbox(v) {

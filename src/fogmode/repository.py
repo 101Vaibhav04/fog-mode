@@ -9,6 +9,8 @@ Key design (identical locally and in DynamoDB):
   TRIP#<id>            INBOX#<iso>#<n>         delivered notifications (local notifier)
   TRIP#<id>            SIM                     demo simulator state
   TRAIN#<feed_key>     STATUS#<iso>#<n>        running-status reports
+  STATION#<code>       TRANSFER#<trip id>      how long a traveller's change really took
+  SOURCES#<scope>      SCORE#<source>#<feed>#<iso>  was this report right? (scope: live | demo)
 """
 
 from __future__ import annotations
@@ -117,6 +119,22 @@ class Repository:
     def delete_observations(self, feed_key: str) -> None:
         for item in self.table.query(_feed_pk(feed_key), "STATUS#"):
             self.table.delete(item["pk"], item["sk"])
+
+    # ---- what Fog Mode learns ---------------------------------------------------------------
+
+    def add_transfer_report(self, station: str, trip_id: str, report: dict[str, Any]) -> None:
+        self.table.put({"pk": f"STATION#{station}", "sk": f"TRANSFER#{trip_id}", "type": "transfer", **report})
+
+    def transfer_reports(self, station: str) -> list[dict[str, Any]]:
+        return [_strip(i) for i in self.table.query(f"STATION#{station}", "TRANSFER#")]
+
+    def add_source_score(self, scope: str, score: dict[str, Any]) -> bool:
+        """Idempotent: the same report is only ever scored once."""
+        sk = f"SCORE#{score['source']}#{score['feed_key']}#{score['reported_at']}"
+        return self.table.put_if_absent({"pk": f"SOURCES#{scope}", "sk": sk, "type": "source_score", **score})
+
+    def source_scores(self, scope: str) -> list[dict[str, Any]]:
+        return [_strip(i) for i in self.table.query(f"SOURCES#{scope}", "SCORE#")]
 
     # ---- risk snapshots -------------------------------------------------------------------
 

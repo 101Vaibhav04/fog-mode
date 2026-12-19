@@ -53,6 +53,9 @@ class Params:
     cooldown_min: float = 20.0
     deadline_window_min: float = 60.0  # alert on low-confidence data once this close to departure
     deadline_at_risk: float = 0.45  # ... and at a lower risk, because time to act is running out
+    # Learning from travellers and sources
+    transfer_prior_weight: float = 5.0  # the timetable's change time counts like this many traveller reports
+    default_trust: float = 0.5  # a source we know nothing about
     # Alternatives
     alt_horizon_h: float = 10.0
     alt_max: int = 3
@@ -78,6 +81,8 @@ class ArrivalEstimate:
     trend_min: float = 0.0  # delay added by projecting the trend forward
     conflicting: bool = False
     conflict_values: tuple[float, ...] = ()
+    conflict_sources: tuple[str, ...] = ()
+    conflict_trust: tuple[float, ...] = ()  # how reliable each disagreeing source has been
     confident: bool = False
     arrived: bool = False
     not_departed: bool = False
@@ -96,6 +101,8 @@ class TransferEstimate:
     platform_known: bool
     same_platform: bool
     factor: float
+    reports: int = 0  # traveller reports blended into the estimate
+    learned_mean_min: float | None = None
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
@@ -133,8 +140,11 @@ def estimate_arrival(
     now: datetime,
     params: Params = DEFAULT_PARAMS,
     fog: float | None = None,
+    trust: dict[str, float] | None = None,
 ) -> ArrivalEstimate:
-    """fog: forecast fog severity near the interchange (0..1), or None if unknown."""
+    """fog: forecast fog severity near the interchange (0..1), or None if unknown.
+    trust: how often each source has been right (0..1); used to weigh reports that disagree."""
+    trust = trust or {}
     p = params
     ff = fog_factor(fog, p)
     fog_rate = p.fog_prior_rate * ff
@@ -185,6 +195,8 @@ def estimate_arrival(
     conflicting = False
     agree = False
     conflict_values: tuple[float, ...] = ()
+    conflict_sources: tuple[str, ...] = ()
+    conflict_trust: tuple[float, ...] = ()
     diff = 0.0
     if len(obs) >= 2:
         prev = obs[-2]
@@ -193,10 +205,17 @@ def estimate_arrival(
             if diff > p.conflict_spread_min:
                 conflicting = True
                 conflict_values = (prev.delay_min, last.delay_min)
+                conflict_sources = (prev.source, last.source)
+                conflict_trust = (trust.get(prev.source, p.default_trust), trust.get(last.source, p.default_trust))
             elif diff <= p.agree_tolerance_min:
                 agree = True
 
-    base_delay = (obs[-2].delay_min + last.delay_min) / 2 if conflicting else last.delay_min
+    if conflicting:
+        # Lean towards the source that has been right more often (an even split if we know neither).
+        w1, w2 = conflict_trust
+        base_delay = (w1 * conflict_values[0] + w2 * conflict_values[1]) / (w1 + w2)
+    else:
+        base_delay = last.delay_min
 
     drift = 0.0
     if not conflicting:
@@ -255,6 +274,8 @@ def estimate_arrival(
         trend_min=trend,
         conflicting=conflicting,
         conflict_values=conflict_values,
+        conflict_sources=conflict_sources,
+        conflict_trust=conflict_trust,
         confident=confident,
         overdue=is_overdue,
         growth_min=growth,
@@ -268,7 +289,9 @@ def estimate_transfer(
     dep_platform: str | None,
     mobility: str = "normal",
     params: Params = DEFAULT_PARAMS,
+    learned: tuple[int, float, float] | None = None,
 ) -> TransferEstimate:
+    """learned: (n, mean, sd) of change times travellers reported here, in light-bag minutes."""
     f = params.mobility_factor(mobility)
     known = bool(arr_platform) and bool(dep_platform)
     same = known and arr_platform == dep_platform
@@ -280,7 +303,14 @@ def estimate_transfer(
     else:
         # Platform not announced: lean towards the slow end and widen the spread.
         mean, sigma = typ + 0.25 * (hi - typ), (hi - lo) / 4
-    return TransferEstimate(mean * f, sigma * f, lo * f, hi * f, known, same, f)
+    n, learned_mean = 0, None
+    if learned and learned[0] > 0 and not same:
+        n, learned_mean, sd = learned
+        k = params.transfer_prior_weight
+        mean = (k * mean + n * learned_mean) / (k + n)
+        sigma = math.sqrt((k * sigma**2 + n * sd**2) / (k + n))
+        lo, hi = min(lo, learned_mean), max(hi, learned_mean)
+    return TransferEstimate(mean * f, sigma * f, lo * f, hi * f, known, same, f, n, learned_mean)
 
 
 def leg2_shift(observations: list[Observation], now: datetime, params: Params = DEFAULT_PARAMS) -> float:
