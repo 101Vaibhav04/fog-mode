@@ -1,5 +1,7 @@
 """Unit tests for the pure decision engine."""
 
+from dataclasses import replace
+
 import pytest
 
 from conftest import obs_at
@@ -21,12 +23,16 @@ def at(leg, t):
     return add_minutes(leg.sched_arr, t)
 
 
+# Rule-level tests switch off the winter growth prior so each rule is checked on its own.
+NO_GROWTH = replace(DEFAULT_PARAMS, expected_growth_per_min=0.0)
+
+
 # ---- arrival estimate --------------------------------------------------------------------------
 
 
 def test_fresh_report_is_trusted(legs):
     leg1, _ = legs
-    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, [obs_at(leg1, -60, 20)], at(leg1, -55))
+    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, [obs_at(leg1, -60, 20)], at(leg1, -55), NO_GROWTH)
     assert est.confident
     assert est.delay_min == pytest.approx(20)
     assert est.staleness_min == pytest.approx(5)
@@ -55,7 +61,7 @@ def test_growing_delay_is_projected_forward(legs):
 def test_disagreeing_reports_are_not_confident(legs):
     leg1, _ = legs
     reports = [obs_at(leg1, -70, 10), obs_at(leg1, -60, 50, source="crowd report")]
-    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports, at(leg1, -60))
+    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports, at(leg1, -60), NO_GROWTH)
     assert est.conflicting and not est.confident
     assert est.delay_min == pytest.approx(30)
 
@@ -63,7 +69,7 @@ def test_disagreeing_reports_are_not_confident(legs):
 def test_confirmed_jump_is_confident_and_not_a_steep_trend(legs):
     leg1, _ = legs
     reports = [obs_at(leg1, -90, 5), obs_at(leg1, -60, 5), obs_at(leg1, -50, 70), obs_at(leg1, -30, 70)]
-    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports, at(leg1, -30))
+    est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports, at(leg1, -30), NO_GROWTH)
     assert est.confident and not est.conflicting
     assert est.drift == 0.0
     assert est.delay_min == pytest.approx(70)
@@ -92,7 +98,17 @@ def test_future_reports_are_ignored(legs):
 def test_not_departed_has_no_delay(legs):
     leg1, _ = legs
     est = estimate_arrival(leg1.sched_dep, leg1.sched_arr, [], add_minutes(leg1.sched_dep, -30))
-    assert est.not_departed and est.delay_min == 0
+    assert est.not_departed and est.delay_min == pytest.approx(est.growth_min)
+    before = add_minutes(leg1.sched_dep, -30)
+    assert estimate_arrival(leg1.sched_dep, leg1.sched_arr, [], before, NO_GROWTH).delay_min == 0
+
+
+def test_winter_growth_prior_shrinks_as_arrival_nears(legs):
+    leg1, _ = legs
+    reports = [obs_at(leg1, -200, 10), obs_at(leg1, -30, 10)]
+    far = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports[:1], at(leg1, -200))
+    near = estimate_arrival(leg1.sched_dep, leg1.sched_arr, reports, at(leg1, -30))
+    assert far.growth_min > near.growth_min > 0
 
 
 # ---- transfer, leg 2, probability ----------------------------------------------------------------

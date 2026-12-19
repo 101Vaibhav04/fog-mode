@@ -26,6 +26,9 @@ class Params:
     drift_lookback_min: float = 90.0
     trend_weight: float = 0.5  # how much of the trend we project forward ...
     trend_horizon_min: float = 60.0  # ... and how far
+    # In winter, delays tend to keep growing until arrival. Tuned on simulated nights (see evaluation.py).
+    expected_growth_per_min: float = 0.02
+    growth_horizon_min: float = 240.0  # ... over at most this much of the remaining journey
     # Patchy data
     fog_prior_rate: float = 0.15  # during a blackout, assume fog adds 9 min per hour at least
     blackout_after_min: float = 20.0
@@ -77,6 +80,7 @@ class ArrivalEstimate:
     not_departed: bool = False
     running_without_data: bool = False
     overdue: bool = False  # past due with no arrival report
+    growth_min: float = 0.0  # delay expected to build up before arrival (winter prior)
 
 
 @dataclass
@@ -108,6 +112,10 @@ def _slope(points: list[tuple[float, float]]) -> float | None:
     return sum((x - mx) * (y - my) for x, y in points) / den
 
 
+def _growth(remaining_min: float, p: Params) -> float:
+    return p.expected_growth_per_min * min(max(0.0, remaining_min), p.growth_horizon_min)
+
+
 def estimate_arrival(
     sched_dep: datetime,
     sched_arr: datetime,
@@ -135,11 +143,14 @@ def estimate_arrival(
         if now <= sched_dep:
             remaining = max(0.0, minutes_between(now, sched_arr))
             sigma = min(p.max_sigma, p.base_sigma + p.horizon_sigma_per_min * remaining)
-            return ArrivalEstimate(0.0, sigma, None, 0, not_departed=True)
+            growth = _growth(remaining, p)
+            return ArrivalEstimate(growth, sigma, None, 0, not_departed=True, growth_min=growth)
         # Running, but we have heard nothing at all: assume fog is costing time.
         elapsed = min(minutes_between(sched_dep, now), p.max_extrapolation_min)
         delay = max(p.fog_prior_rate * elapsed, minutes_between(sched_arr, now))
         remaining = max(0.0, minutes_between(now, sched_arr + timedelta(minutes=delay)))
+        growth = _growth(remaining, p)
+        delay += growth
         sigma = p.base_sigma + p.stale_sigma_per_min * elapsed + p.horizon_sigma_per_min * remaining
         return ArrivalEstimate(
             delay_min=delay,
@@ -149,6 +160,7 @@ def estimate_arrival(
             extrapolated_min=delay,
             running_without_data=True,
             overdue=minutes_between(sched_arr, now) > p.fog_prior_rate * elapsed,
+            growth_min=growth,
         )
 
     last = obs[-1]
@@ -206,6 +218,8 @@ def estimate_arrival(
     if is_overdue:
         delay = overdue
     remaining = max(0.0, minutes_between(now, sched_arr + timedelta(minutes=delay)))
+    growth = _growth(remaining, p)
+    delay += growth
     sigma = (
         p.base_sigma
         + p.stale_sigma_per_min * window
@@ -228,6 +242,7 @@ def estimate_arrival(
         conflict_values=conflict_values,
         confident=confident,
         overdue=is_overdue,
+        growth_min=growth,
     )
 
 

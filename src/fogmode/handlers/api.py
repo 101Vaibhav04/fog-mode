@@ -11,6 +11,7 @@ Routes (all JSON):
   DELETE /api/trips/{id}
   POST   /api/trips/{id}/sim       {"action": "step"|"run"|"reset", "steps": n, "scenario": ".."}
   POST   /api/status               live running-status report (feed adapter / manual)
+  GET    /api/scoreboard[?nights=]  Fog Mode vs a naive alerter, plus calibration
 """
 
 from __future__ import annotations
@@ -72,6 +73,13 @@ def _sim(svc, params, qs, body):
     return 200, {"sim": sim, **service.trip_view(svc, params["trip_id"])}
 
 
+def _scoreboard(svc, params, qs, body):
+    from ..evaluation import cached_scoreboard
+
+    nights = min(1000, max(50, int(qs.get("nights") or 400)))
+    return 200, cached_scoreboard(nights, int(qs.get("seed") or 7))
+
+
 def _status(svc, params, qs, body):
     return 202, service.ingest_status(svc, body)
 
@@ -87,6 +95,7 @@ ROUTES: list[Route] = [
     ("DELETE", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _delete_trip),
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/sim$"), _sim),
     ("POST", re.compile(r"^/api/status$"), _status),
+    ("GET", re.compile(r"^/api/scoreboard$"), _scoreboard),
 ]
 
 

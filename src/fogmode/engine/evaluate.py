@@ -260,6 +260,11 @@ def explain(ev: Evaluation, leg1: Leg, leg2: Leg, station: Station, mobility: st
                 f"The delay is growing (about {a.drift * 60:.0f} min per hour), "
                 f"so we project {a.trend_min:.0f} min more."
             )
+        if a.growth_min >= 1:
+            lines.append(
+                f"On winter nights delays usually keep building, so we allow about {a.growth_min:.0f} min more "
+                "before arrival."
+            )
         lines.append(
             f"Estimated arrival at {station.name}: {hhmm(ev.est_arrival)} (± {a.sigma_min:.0f} min)."
         )

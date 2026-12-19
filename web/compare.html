@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fog Mode: how it compares</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">≋</span>
+      <div>
+        <h1>How Fog Mode compares</h1>
+        <p class="tagline">The same patchy train reports, two ways of deciding when to alert: the obvious rule ("alert when the latest delay is bigger than your buffer") and Fog Mode.</p>
+      </div>
+    </div>
+    <nav class="topnav"><a href="index.html">← Back to the app</a></nav>
+  </header>
+
+  <main class="page">
+    <section class="card">
+      <h2>Demo scenarios</h2>
+      <p class="muted small">Overnight Delhi → Lucknow, connection 55 min after the scheduled arrival (40 min buffer). "Warning" is how long before the connection left the first risk alert arrived.</p>
+      <div class="table-scroll"><table class="table" id="scenario-table"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2 id="random-title">Random fog nights</h2>
+        <span class="muted small" id="random-note"></span>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <p class="muted small" id="definitions"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Can you trust the percentages?</h2>
+        <span class="muted small" id="cal-summary"></span>
+      </div>
+      <p class="muted small">Every prediction Fog Mode made on the random nights, grouped by what it said. If it is honest, the dots sit on the dashed line: when it says 70%, about 70% of those connections were really missed.</p>
+      <div class="cal-grid">
+        <div class="chart-wrap viz-root" id="cal-chart"></div>
+        <div class="table-scroll"><table class="table" id="cal-table"></table></div>
+      </div>
+    </section>
+
+    <section class="card" id="cost-card" hidden>
+      <div class="section-head">
+        <h2>What one journey costs to watch on AWS</h2>
+        <span class="muted small" id="cost-note"></span>
+      </div>
+      <div id="cost"></div>
+    </section>
+
+    <p class="muted small">Random nights come from a seeded simulator with drifting fog delays, sudden stops, status blackouts, noisy and wrong crowd reports, and a random platform-change time. They are simulated, not observed journeys.</p>
+  </main>
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+  <script src="compare.js"></script>
+</body>
+</html>

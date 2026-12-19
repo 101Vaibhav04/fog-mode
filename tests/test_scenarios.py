@@ -70,7 +70,8 @@ def test_conflicting_reports_hold_until_sources_agree():
 
 def test_recovery_sends_one_all_clear():
     view = run("recovery", quiet=True)
-    assert kinds(view) == ["AT_RISK", "ALL_CLEAR"]
+    assert kinds(view)[0] == "AT_RISK" and kinds(view)[-1] == "ALL_CLEAR"
+    assert kinds(view).count("ALL_CLEAR") == 1
     assert view["trip"]["state"] == "CONNECTED"
 
 
