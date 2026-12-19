@@ -148,6 +148,7 @@ class Trip:
     told_risk: bool = False  # the traveller has actually been sent a risk alert (not taken back)
     made_it: dict[str, Any] | None = None  # the traveller said they caught the connection
     switches: list[dict[str, Any]] = field(default_factory=list)  # connections they moved away from
+    share_token: str | None = None  # read-only link for family / whoever is picking them up
 
     @property
     def leg1(self) -> Leg:
@@ -178,6 +179,7 @@ class Trip:
             "told_risk": self.told_risk,
             "made_it": self.made_it,
             "switches": list(self.switches),
+            "share_token": self.share_token,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -204,6 +206,7 @@ class Trip:
             told_risk=bool(meta.get("told_risk")),
             made_it=meta.get("made_it"),
             switches=list(meta.get("switches") or []),
+            share_token=meta.get("share_token"),
         )
 
 
@@ -246,6 +249,7 @@ class Alert:
     p_miss: float = 0.0
     confident: bool = True
     delivered: bool = True  # False: decided, but held back by sleep mode
+    sms: str = ""  # the same alert in at most 160 plain characters
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)

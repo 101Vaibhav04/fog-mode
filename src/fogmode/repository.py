@@ -9,6 +9,7 @@ Key design (identical locally and in DynamoDB):
   TRIP#<id>            INBOX#<iso>#<n>         delivered notifications (local notifier)
   TRIP#<id>            SIM                     demo simulator state
   TRAIN#<feed_key>     STATUS#<iso>#<n>        running-status reports
+  SHARE#<token>        META                    read-only share link -> trip id
   STATION#<code>       TRANSFER#<trip id>      how long a traveller's change really took
   SOURCES#<scope>      SCORE#<source>#<feed>#<iso>  was this report right? (scope: live | demo)
 """
@@ -119,6 +120,18 @@ class Repository:
     def delete_observations(self, feed_key: str) -> None:
         for item in self.table.query(_feed_pk(feed_key), "STATUS#"):
             self.table.delete(item["pk"], item["sk"])
+
+    # ---- share links ------------------------------------------------------------------------
+
+    def put_share(self, token: str, trip_id: str) -> None:
+        self.table.put({"pk": f"SHARE#{token}", "sk": "META", "type": "share", "trip_id": trip_id})
+
+    def get_share(self, token: str) -> str | None:
+        item = self.table.get(f"SHARE#{token}", "META")
+        return item["trip_id"] if item else None
+
+    def delete_share(self, token: str) -> None:
+        self.table.delete(f"SHARE#{token}", "META")
 
     # ---- what Fog Mode learns ---------------------------------------------------------------
 

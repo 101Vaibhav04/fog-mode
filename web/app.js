@@ -29,7 +29,26 @@ async function api(path, opts = {}) {
   });
   const data = res.status === 204 ? null : await res.json();
   if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  if (!opts.method || opts.method === "GET") showOffline(res.headers.get("X-Fogmode-Offline"));
   return data;
+}
+
+// ---- offline (a train in fog rarely has signal) ------------------------------------------------
+
+function showOffline(savedAt) {
+  const el = $("offline-banner");
+  if (!el) return;
+  el.hidden = !savedAt && navigator.onLine;
+  if (!el.hidden) {
+    const when = savedAt && !Number.isNaN(Date.parse(savedAt)) ? new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+    el.textContent = `No connection. Showing the last update saved on this phone${when ? ` (${when})` : ""}. It refreshes when you're back online.`;
+  }
+}
+
+window.addEventListener("offline", () => showOffline(null));
+window.addEventListener("online", () => { showOffline(null); if (state.tripId) openTrip(state.tripId); });
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => undefined));
 }
 
 function badge(st) {
@@ -240,6 +259,10 @@ function renderHero(v) {
           : terminal ? "" : `<button id="made-it">I made my connection</button>
              <input type="number" id="made-it-min" min="1" max="120" placeholder="change took (min)" aria-label="How many minutes the change took">`}
         <label class="radio check"><input type="checkbox" id="sleep-toggle" ${v.trip.sleep ? "checked" : ""}> Sleep mode${v.trip.sleep ? ` (wake ${hhmm(v.wake_at)})` : ""}</label>
+        ${v.trip.share_token
+          ? `<div class="share-box"><input type="text" readonly id="share-url" value="${esc(shareUrl(v.trip.share_token))}" aria-label="Share link">
+               <button id="share-copy" class="small">Copy link</button><button id="share-off" class="small">Turn off</button></div>`
+          : `<button id="share-on" class="small" title="A read-only page for family: the journey and the risk, never your contact details">Share with family</button>`}
       </div>
     </div>`;
 }
@@ -366,7 +389,21 @@ async function tripAction(path, body) {
   }
 }
 
-function onHeroClick(e) {
+function shareUrl(token) {
+  return new URL(`share.html#${token}`, location.href).href;
+}
+
+async function onHeroClick(e) {
+  if (e.target.id === "share-on") return tripAction("share", {});
+  if (e.target.id === "share-off") {
+    await api(`/trips/${state.tripId}/share`, { method: "DELETE" });
+    return openTrip(state.tripId);
+  }
+  if (e.target.id === "share-copy") {
+    const url = $("share-url").value;
+    try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied ✓"; } catch (_) { $("share-url").select(); }
+    return;
+  }
   if (e.target.id !== "made-it") return;
   const min = $("made-it-min").value;
   tripAction("made-it", { transfer_min: min ? Number(min) : null });
@@ -458,7 +495,8 @@ function renderInbox(v) {
     <div class="msg st-${esc(KIND_STATE[m.kind] || "")}">
       <div class="subj">${esc(m.subject)}</div>
       <div class="meta">${esc(m.kind)} · trip time ${hhmm(alertTime(v, m))}</div>
-      <details ${i === 0 ? "open" : ""}><summary>Message</summary><pre>${esc(m.message)}</pre></details>
+      ${m.sms ? `<div class="sms" title="What a phone number receives">📱 ${esc(m.sms)} <span class="muted small">(${m.sms.length}/160)</span></div>` : ""}
+      <details ${i === 0 ? "open" : ""}><summary>Full message (email / app)</summary><pre>${esc(m.message)}</pre></details>
     </div>`).join("") : `<p class="muted">Nothing sent. Fog Mode stays quiet unless your connection is really at risk.</p>`;
 }
 

@@ -48,4 +48,6 @@ class Notifier(Protocol):
 
     def unsubscribe(self, trip_id: str) -> None: ...
 
-    def send(self, trip_id: str, contact: str, subject: str, message: str, kind: str) -> None: ...
+    def send(
+        self, trip_id: str, contact: str, subject: str, message: str, kind: str, sms: str = ""
+    ) -> None: ...  # sms: the short text for phone numbers

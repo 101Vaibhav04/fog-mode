@@ -9,6 +9,7 @@ Needs the dev extras (fastapi, uvicorn). Not used in the cloud deployment.
 from __future__ import annotations
 
 import logging
+import mimetypes
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -27,6 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = Path(os.environ.get("FOGMODE_WEB_DIR", ROOT / "web"))
 os.environ.setdefault("FOGMODE_DATA_FILE", str(ROOT / ".fogmode" / "local-db.json"))
 TICK_SECONDS = float(os.environ.get("FOGMODE_TICK_SECONDS", "60"))
+
+# Pin the types the browser checks strictly (on Windows the registry can map .js to text/plain,
+# and then the service worker is refused).
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("fogmode.devserver")

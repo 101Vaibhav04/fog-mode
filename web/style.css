@@ -126,6 +126,16 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .chip { display: inline-block; font-size: .75rem; padding: .1rem .45rem; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }
 .chip.warn { color: var(--warning-ink); border-color: currentColor; }
 .chip.fog { color: var(--text-secondary); }
+.share-page { max-width: 720px; }
+.share-head { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.share-big { font-size: 1.35rem; margin: .7rem 0 .5rem; }
+.share-page .facts { display: flex; flex-direction: column; gap: .3rem; font-size: .9rem; color: var(--text-secondary); }
+.share-box { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; width: 100%; }
+.share-box input { flex: 1; min-width: 14rem; font-size: .8rem; }
+.offline-banner { margin: .4rem 0 0; padding: .4rem .7rem; border-radius: 8px; font-size: .85rem;
+  color: var(--warning-ink); border: 1px solid currentColor; background: var(--surface-2); }
+.sms { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; white-space: pre-wrap;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: .4rem .6rem; margin: .3rem 0; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: .6rem; }
 .hero-actions input[type=number] { width: 10rem; }
 button.small { font-size: .8rem; padding: .2rem .55rem; }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -245,9 +246,61 @@ def made_it(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
     return trip
 
 
-def delete_trip(svc: Services, trip_id: str) -> None:
-    if not svc.repo.get_trip(trip_id):
+def create_share(svc: Services, trip_id: str) -> str:
+    trip = svc.repo.get_trip(trip_id)
+    if not trip:
         raise ServiceError("Trip not found", 404)
+    if not trip.share_token:
+        trip.share_token = secrets.token_urlsafe(12)
+        svc.repo.put_share(trip.share_token, trip_id)
+        svc.repo.save_trip_meta(trip)
+    return trip.share_token
+
+
+def revoke_share(svc: Services, trip_id: str) -> None:
+    trip = svc.repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    if trip.share_token:
+        svc.repo.delete_share(trip.share_token)
+        trip.share_token = None
+        svc.repo.save_trip_meta(trip)
+
+
+def shared_view(svc: Services, token: str) -> dict[str, Any]:
+    """What a shared link shows: the journey and the risk, never the traveller's contact or messages."""
+    trip_id = svc.repo.get_share(token) if token else None
+    trip = svc.repo.get_trip(trip_id) if trip_id else None
+    if not trip or trip.share_token != token:
+        raise ServiceError("This link has expired or was turned off", 404)
+    latest = svc.repo.latest_snapshot(trip.trip_id) or {}
+    keep = ("at", "state", "p_miss", "headline", "est_arrival", "arrival_sigma_min", "destination_eta",
+            "explanation", "alternatives", "fog", "last_reported_delay", "staleness_min", "slack_min")
+    legs = [
+        {k: leg.to_dict()[k] for k in ("train_no", "train_name", "from_code", "to_code", "sched_dep", "sched_arr",
+                                        "dep_platform", "arr_platform")}
+        for leg in trip.legs
+    ]
+    tt = svc.timetable
+    return {
+        "mode": trip.mode,
+        "state": trip.state,
+        "legs": legs,
+        "stations": {c: tt.station(c).name for c in {legs[0]["from_code"], legs[0]["to_code"], legs[1]["to_code"]}},
+        "latest": {k: latest.get(k) for k in keep} if latest else None,
+        "history": [{"at": s["at"], "p_miss": s["p_miss"], "state": s["state"]}
+                    for s in svc.repo.snapshots(trip.trip_id)],
+        "made_it": trip.made_it,
+        "switched": bool(trip.switches),
+    }
+
+
+def delete_trip(svc: Services, trip_id: str) -> None:
+    trip = svc.repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    if trip.share_token:
+        svc.repo.delete_share(trip.share_token)
     svc.scheduler.cancel_trip_checks(trip_id)
     svc.notifier.unsubscribe(trip_id)
     svc.repo.delete_trip(trip_id)
@@ -484,6 +537,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
             p_miss=round(ev.p_miss, 3),
             confident=ev.arrival.confident,
             delivered=deliver,
+            sms=format_sms(trip, ev, ev.alert_kind),
         )
         if repo.add_alert(alert):  # idempotent: a duplicate event will not alert twice
             trip.last_alerts[ev.alert_kind] = fmt_dt(now)
@@ -492,7 +546,7 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
             elif ev.alert_kind in (AlertKind.ALL_CLEAR, AlertKind.CONNECTED):
                 trip.risk_alert_active = False
             if deliver:
-                _deliver(svc, trip, ev, ev.alert_kind, subject, message, now)
+                _deliver(svc, trip, ev, ev.alert_kind, subject, message, now, alert.sms)
                 trip.pending_alert = None
             elif ev.alert_kind in SLEEP_HOLDS:
                 trip.pending_alert = {"kind": ev.alert_kind, "at": fmt_dt(now), "wake_at": fmt_dt(wake)}
@@ -504,11 +558,12 @@ def evaluate_trip(svc: Services, trip_id: str, now: datetime) -> engine.Evaluati
             subject, message = format_alert(trip, ev, kind=ev.state)
             subject = f"Wake-up: {subject}"
             message = f"(Held while you slept; first raised at {hhmm(parse_dt(held['at']))}.)\n\n{message}"
+            sms = format_sms(trip, ev, ev.state, wake=True)
             repo.add_alert(
                 Alert(f"{trip_id}#{fmt_dt(now)}#WAKE", trip_id, now, ev.state, subject, message,
-                      round(ev.p_miss, 3), ev.arrival.confident)
+                      round(ev.p_miss, 3), ev.arrival.confident, sms=sms)
             )
-            _deliver(svc, trip, ev, ev.state, subject, message, now)
+            _deliver(svc, trip, ev, ev.state, subject, message, now, sms)
             ev.decision = f"Wake-up alert sent: {ev.state} at {ev.p_miss * 100:.0f}% (held overnight by sleep mode)"
         else:
             ev.decision += " · overnight alert dropped: the risk went away while you slept"
@@ -529,7 +584,7 @@ def wake_time(trip: Trip) -> datetime:
 
 
 def _deliver(svc: Services, trip: Trip, ev: engine.Evaluation, kind: str, subject: str, message: str,
-             now: datetime) -> None:
+             now: datetime, sms: str = "") -> None:
     if kind in (AlertKind.AT_RISK, AlertKind.LIKELY_MISSED):
         trip.told_risk = True
     elif kind in (AlertKind.ALL_CLEAR, AlertKind.CONNECTED, AlertKind.MISSED):
@@ -543,6 +598,7 @@ def _deliver(svc: Services, trip: Trip, ev: engine.Evaluation, kind: str, subjec
             "p_miss": round(ev.p_miss, 3),
             "subject": subject,
             "message": message,
+            "sms": sms,
             "at": fmt_dt(now),
         },
     )
@@ -585,6 +641,36 @@ def format_alert(trip: Trip, ev: engine.Evaluation, kind: str | None = None) -> 
     if trip.mode == "demo":
         lines += ["", "(Demo trip: simulated train updates.)"]
     return subjects[kind], "\n".join(lines)  # type: ignore[index]
+
+
+SMS_MAX = 160
+
+
+def format_sms(trip: Trip, ev: engine.Evaluation, kind: str, wake: bool = False) -> str:
+    """The alert as one plain-text SMS (GSM characters only, at most 160)."""
+    l1, l2, st = trip.leg1, trip.leg2, trip.interchange
+    conn = f"{l2.train_no} {hhmm(l2.sched_dep)} at {st}"
+    late = f"{l1.train_no} ~{ev.arrival.delay_min:.0f} min late"
+    pct = f"{ev.p_miss * 100:.0f}%"
+    alt = ev.alternatives[0] if ev.alternatives else None
+    nxt = ""
+    if alt:
+        nxt = f" Next: {alt['train_no']} {alt['sched_dep'][11:16]}, reaches {l2.to_code} {alt['sched_arr'][11:16]}."
+    if kind == AlertKind.AT_RISK:
+        text = f"Fog Mode: connection at risk. {late}, {pct} chance to miss {conn}.{nxt} Open app to switch."
+    elif kind == AlertKind.LIKELY_MISSED:
+        text = f"Fog Mode: you will probably miss {conn} ({pct}). {late}.{nxt} Open app to switch."
+    elif kind == AlertKind.ALL_CLEAR:
+        text = f"Fog Mode: all clear. {late}, {conn} looks safe again ({pct} risk)."
+    elif kind == AlertKind.MISSED:
+        text = f"Fog Mode: connection {conn} missed.{nxt}"
+    else:
+        eta = f" Reaching {l2.to_code} {hhmm(ev.destination_eta)}." if ev.destination_eta else ""
+        text = f"Fog Mode: you made {l2.train_no} at {st}.{eta}"
+    if wake:
+        text = "Wake-up! " + text
+    text = text.replace("→", ">").replace("–", "-")
+    return text if len(text) <= SMS_MAX else text[: SMS_MAX - 3].rstrip() + "..."
 
 
 # ---- demo simulator -----------------------------------------------------------------------------

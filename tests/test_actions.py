@@ -103,3 +103,21 @@ def test_alert_has_destination_eta_and_action_hint(svc):
     assert "you reach GKP at" in at_risk["message"]
     assert "Switch to this train" in at_risk["message"]
     assert view["history"] and view["latest"]["destination_eta"]
+
+
+def test_every_alert_has_a_plain_sms_under_160_chars(svc):
+    gsm = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§"
+              "¿abcdefghijklmnopqrstuvwxyzäöñüà~")
+    seen = 0
+    for scenario in ("creeping_delay", "blackout", "sudden_jump", "conflicting", "recovery"):
+        for sleep in (False, True):
+            t = demo(svc, scenario, sleep=sleep)
+            service.sim_run(svc, t.trip_id)
+            view = service.trip_view(svc, t.trip_id)
+            for a in view["alerts"]:
+                assert a["sms"] and len(a["sms"]) <= 160 and set(a["sms"]) <= gsm, a["sms"]
+                seen += 1
+            for m in view["inbox"]:
+                if m["kind"] != "SWITCHED":
+                    assert m["sms"]
+    assert seen > 10

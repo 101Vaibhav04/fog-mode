@@ -171,7 +171,7 @@ class LocalInboxNotifier:
     def unsubscribe(self, trip_id: str) -> None:
         self._subscriptions.pop(trip_id, None)
 
-    def send(self, trip_id: str, contact: str, subject: str, message: str, kind: str) -> None:
+    def send(self, trip_id: str, contact: str, subject: str, message: str, kind: str, sms: str = "") -> None:
         self._repo.add_inbox(
             trip_id,
             {
@@ -180,6 +180,7 @@ class LocalInboxNotifier:
                 "kind": kind,
                 "subject": subject,
                 "message": message,
+                "sms": sms,
                 "sent_at": fmt_dt(now_ist()),
                 "channel": "local-inbox",
             },

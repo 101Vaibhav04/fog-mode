@@ -13,5 +13,5 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     trip = svc.repo.get_trip(d["trip_id"])
     if not trip:
         return {"sent": False, "reason": "trip deleted"}
-    svc.notifier.send(trip.trip_id, trip.contact, d["subject"], d["message"], d["kind"])
+    svc.notifier.send(trip.trip_id, trip.contact, d["subject"], d["message"], d["kind"], d.get("sms", ""))
     return {"sent": True}

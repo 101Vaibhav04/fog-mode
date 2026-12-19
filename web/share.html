@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Fog Mode: shared journey</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#101828">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">≋</span>
+      <div>
+        <h1>Someone shared their journey with you</h1>
+        <p class="tagline">Fog Mode is watching their train connection. This page updates by itself.</p>
+        <p class="offline-banner" id="offline-banner" role="status" hidden></p>
+      </div>
+    </div>
+  </header>
+  <main class="page share-page">
+    <section class="card" id="share-status"><p class="muted">Loading…</p></section>
+    <section class="card" id="share-why" hidden>
+      <h2>Why</h2>
+      <ul class="why" id="share-lines"></ul>
+    </section>
+    <p class="muted small">Read-only link. It shows the journey and the risk, never the traveller's phone number or messages. The traveller can turn it off at any time.</p>
+  </main>
+  <script src="share.js"></script>
+</body>
+</html>

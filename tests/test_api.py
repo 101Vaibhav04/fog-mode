@@ -106,3 +106,33 @@ def test_dev_server_smoke(svc, tmp_path, monkeypatch):
         assert client.post("/api/trips", json=TRIP).status_code == 201
         page = client.get("/")
         assert page.status_code == 200 and "Fog Mode" in page.text
+        manifest = client.get("/manifest.webmanifest")
+        assert manifest.status_code == 200 and manifest.headers["content-type"].startswith("application/manifest+json")
+        assert manifest.json()["short_name"] == "Fog Mode"
+        sw = client.get("/sw.js")
+        assert sw.status_code == 200 and sw.headers["content-type"].startswith("text/javascript")
+        assert client.get("/icon-512.png").content[:4] == b"\x89PNG"
+        assert "share.js" in client.get("/share.html").text
+
+
+def test_share_link_is_read_only_and_can_be_turned_off(svc):
+    status, view = call("POST", "/api/trips", TRIP)
+    trip_id = view["trip"]["trip_id"]
+    status, shared = call("POST", f"/api/trips/{trip_id}/share")
+    token = shared["token"]
+    assert status == 200 and shared["path"] == f"share.html#{token}" and shared["trip"]["share_token"] == token
+    assert call("POST", f"/api/trips/{trip_id}/share")[1]["token"] == token  # same link when asked again
+
+    status, public = call("GET", f"/api/share/{token}")
+    assert status == 200 and public["legs"][1]["train_no"] == "93505"
+    text = json.dumps(public)
+    assert "me@example.com" not in text and trip_id not in text and "inbox" not in public
+
+    assert call("DELETE", f"/api/trips/{trip_id}/share")[0] == 200
+    assert call("GET", f"/api/share/{token}")[0] == 404
+    assert call("GET", "/api/share/not-a-real-token")[0] == 404
+
+    token2 = call("POST", f"/api/trips/{trip_id}/share")[1]["token"]
+    assert token2 != token
+    call("DELETE", f"/api/trips/{trip_id}")
+    assert call("GET", f"/api/share/{token2}")[0] == 404
