@@ -293,6 +293,7 @@ async function route() {
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   $("new-btn").hidden = h.startsWith("#/new");
+  $("help-menu").open = false;
   const trip = h.match(/^#\/trip\/([\w-]+)/);
   const stn = h.match(/^#\/station\/([A-Za-z]+)/);
   if (!trip) { stopTimers(); state.tripId = null; state.view = null; }
@@ -319,6 +320,12 @@ async function init() {
   pill.hidden = false;
   pill.title = state.catalog.data_note;
   $("lang-toggle").addEventListener("click", toggleLang);
+  // Help menu: close it when clicking elsewhere or pressing Escape.
+  document.addEventListener("click", (e) => { const m = $("help-menu"); if (m.open && !m.contains(e.target)) m.open = false; });
+  document.addEventListener("keydown", (e) => {
+    const m = $("help-menu");
+    if (e.key === "Escape" && m.open) { m.open = false; m.querySelector("summary").focus(); }
+  });
   $("view").addEventListener("click", onClick);
   $("view").addEventListener("change", onChange);
   $("view").addEventListener("input", onInput);
@@ -1216,7 +1223,8 @@ function istLabel(ms) {
 Object.assign(UI.en, {
   nav_check: "Check a connection", nav_fog: "Fog tonight", nav_stations: "Stations",
   tab_journeys: "Journeys", tab_check: "Check", tab_fog: "Fog", tab_stations: "Stations", tab_profile: "Profile",
-  foot_missed: "If you miss a train", foot_about: "About", foot_accuracy: "Our accuracy",
+  foot_missed: "If you miss a train", foot_about: "About", foot_accuracy: "Our accuracy", help_btn: "Help",
+  acc_sub: "How Fog Mode did on 400 simulated fog nights.", about_sub: "What Fog Mode does and how it works.",
   next_journey: "Next journey", open_journey: "Open", other_journeys: "Other journeys",
   q_check: "Before you book, see how often a change fails in fog.", q_fog: "Tonight's forecast at the big junctions.",
   q_missed: "What to do, step by step.", missed_link: "Missed it? What to do next",
@@ -1263,7 +1271,8 @@ Object.assign(UI.en, {
 Object.assign(UI.hi, {
   nav_check: "कनेक्शन जाँचें", nav_fog: "आज रात कोहरा", nav_stations: "स्टेशन",
   tab_journeys: "यात्राएँ", tab_check: "जाँचें", tab_fog: "कोहरा", tab_stations: "स्टेशन", tab_profile: "प्रोफ़ाइल",
-  foot_missed: "ट्रेन छूट जाए तो", foot_about: "परिचय", foot_accuracy: "हमारी सटीकता",
+  foot_missed: "ट्रेन छूट जाए तो", foot_about: "परिचय", foot_accuracy: "हमारी सटीकता", help_btn: "मदद",
+  acc_sub: "कोहरे की 400 सिम्युलेटेड रातों पर Fog Mode कैसा रहा।", about_sub: "Fog Mode क्या करता है और कैसे काम करता है।",
   next_journey: "अगली यात्रा", open_journey: "खोलें", other_journeys: "दूसरी यात्राएँ",
   q_check: "बुक करने से पहले देखें कि कोहरे में कनेक्शन कितनी बार छूटता है।", q_fog: "बड़े जंक्शनों पर आज रात का पूर्वानुमान।",
   q_missed: "क्या करें, क़दम दर क़दम।", missed_link: "ट्रेन छूट गई? आगे क्या करें",

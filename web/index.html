@@ -26,6 +26,14 @@
       </nav>
       <div class="appbar-end">
         <span class="sample-pill" id="sample-pill" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#info"/></svg><span class="label" data-i18n="sample_pill">Sample data</span></span>
+        <details class="menu" id="help-menu">
+          <summary class="btn btn-ghost btn-sm" data-nav="help" aria-label="Help"><svg class="icon" aria-hidden="true"><use href="icons.svg#lifebuoy"/></svg><span class="label" data-i18n="help_btn">Help</span></summary>
+          <div class="menu-pop">
+            <a href="#/help/missed" class="urgent"><svg class="icon" aria-hidden="true"><use href="icons.svg#lifebuoy"/></svg><span><strong data-i18n="foot_missed">If you miss a train</strong><small data-i18n="q_missed">What to do, step by step.</small></span></a>
+            <a href="compare.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#chart"/></svg><span><strong data-i18n="foot_accuracy">Our accuracy</strong><small data-i18n="acc_sub">How Fog Mode did on 400 simulated fog nights.</small></span></a>
+            <a href="#/about"><svg class="icon" aria-hidden="true"><use href="icons.svg#info"/></svg><span><strong data-i18n="foot_about">About</strong><small data-i18n="about_sub">What Fog Mode does and how it works.</small></span></a>
+          </div>
+        </details>
         <button type="button" class="btn btn-ghost btn-sm" id="lang-toggle" lang="hi"><svg class="icon" aria-hidden="true"><use href="icons.svg#globe"/></svg><span>हिन्दी</span></button>
         <a class="btn btn-ghost btn-sm profile-btn" href="#/profile" data-nav="profile" id="profile-btn" aria-label="Your profile"><svg class="icon" aria-hidden="true"><use href="icons.svg#user"/></svg></a>
         <a class="btn btn-primary btn-sm" href="#/new" id="new-btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg><span data-i18n="new_journey">Track a journey</span></a>

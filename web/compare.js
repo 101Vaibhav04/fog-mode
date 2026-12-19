@@ -133,3 +133,13 @@ function renderCost(c) {
 load().catch((err) => {
   document.querySelector("main").insertAdjacentHTML("afterbegin", `<p class="form-error">Could not load the scoreboard: ${esc(err.message)}</p>`);
 });
+
+// Help menu in the header: close it when clicking elsewhere or pressing Escape.
+document.addEventListener("click", (e) => {
+  const m = document.getElementById("help-menu");
+  if (m && m.open && !m.contains(e.target)) m.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  const m = document.getElementById("help-menu");
+  if (e.key === "Escape" && m && m.open) { m.open = false; m.querySelector("summary").focus(); }
+});
