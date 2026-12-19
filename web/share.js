@@ -37,7 +37,7 @@ function render(d) {
     : d.state === "MISSED" && alt ? alt.sched_arr : s.destination_eta || l2.sched_arr;
   $("share-status").innerHTML = `
     <div class="share-head">
-      <span class="badge st-${esc(d.state)}">${icon(ICON[d.state] || "info")}${esc(LABEL[d.state] || d.state)}</span>
+      <span class="badge st-${esc(d.state)}"><span class="lamp"></span>${esc(LABEL[d.state] || d.state)}</span>
       ${d.mode === "demo" ? `<span class="chip">${icon("sparkles")}Demo trip (simulated)</span>` : ""}
     </div>
     <p class="share-big">Expected at <strong>${esc(d.stations[l2.to_code] || l2.to_code)}</strong> around <strong>${hhmm(arrive)}</strong>${d.state === "MISSED" && alt ? ` on train ${esc(alt.train_no)}` : ""}</p>

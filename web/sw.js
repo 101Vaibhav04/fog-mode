@@ -3,9 +3,11 @@
    - GET /api/*: network first; if the network fails, the last saved copy, marked offline. */
 "use strict";
 
-const VERSION = "fogmode-v4"; // bump when the app shell changes
+const VERSION = "fogmode-v6"; // bump when the app shell changes
 const SHELL = ["./", "index.html", "app.js", "style.css", "compare.html", "compare.js", "share.html", "share.js",
-               "manifest.webmanifest", "icon-192.png", "icon-512.png", "icons.svg", "logo.svg"];
+               "manifest.webmanifest", "icon-192.png", "icon-512.png", "icons.svg", "logo.svg",
+               "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "fonts/barlow-condensed-600.woff2",
+               "fonts/barlow-condensed-700.woff2", "fonts/jetbrains-mono-500.woff2", "fonts/jetbrains-mono-700.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL).catch(() => undefined)).then(() => self.skipWaiting()));

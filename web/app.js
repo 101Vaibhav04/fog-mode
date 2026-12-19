@@ -18,6 +18,9 @@ const UI = {
     nav_journeys: "Journeys", nav_how: "How it works", nav_compare: "Proof", new_journey: "Track a journey",
     sample_pill: "Sample data", lang_button: "हिन्दी",
     eyebrow: "For overnight trains in fog", hero_title: "Never miss your connection in the fog.",
+    what_title: "What it does", ticket_kind: "two-train journey", board_head: "Lucknow Charbagh · arrivals & connections",
+    board_aria: "Example arrivals board", board_caption: "Sample board · invented trains",
+    board_ticker: "Your connection 93505 is at risk. Next option: 93507 Rapti Express at 09:15, platform 2.",
     hero_lead: "Two trains home and the first one is running late? Fog Mode watches its running status, works out the real chance you'll miss the change, and tells you early, with the next train you can take instead.",
     cta_demo: "Try a foggy night", cta_live: "Track a real journey",
     f1_t: "Alerts worth waking up for", f1_d: "Patchy updates don't set off false alarms. You hear from us when the risk is real, early enough to act.",
@@ -95,6 +98,9 @@ const UI = {
     nav_journeys: "यात्राएँ", nav_how: "कैसे काम करता है", nav_compare: "प्रमाण", new_journey: "यात्रा जोड़ें",
     sample_pill: "नमूना डेटा", lang_button: "English",
     eyebrow: "कोहरे में रात की ट्रेनों के लिए", hero_title: "कोहरे में अगली ट्रेन अब नहीं छूटेगी।",
+    what_title: "यह क्या करता है", ticket_kind: "दो ट्रेनों की यात्रा", board_head: "लखनऊ चारबाग · आगमन और कनेक्शन",
+    board_aria: "आगमन बोर्ड का उदाहरण", board_caption: "नमूना बोर्ड · काल्पनिक ट्रेनें",
+    board_ticker: "आपकी अगली ट्रेन 93505 ख़तरे में है। अगला विकल्प: 93507 राप्ती एक्सप्रेस, 09:15, प्लेटफ़ॉर्म 2।",
     hero_lead: "घर के लिए दो ट्रेनें, और पहली देरी से चल रही है? Fog Mode उसकी रनिंग स्टेटस देखता है, ट्रेन बदलने से चूकने की असली संभावना निकालता है, और समय रहते बताता है, साथ में अगली ट्रेन भी।",
     cta_demo: "कोहरे वाली रात आज़माएँ", cta_live: "असली यात्रा पर नज़र रखें",
     f1_t: "सिर्फ़ ज़रूरी अलर्ट", f1_d: "अधूरे अपडेट पर झूठे अलर्ट नहीं। ख़तरा असली हो तभी, और समय रहते, हम बताते हैं।",
@@ -208,7 +214,12 @@ const niceDate = (iso) => {
 };
 
 function badge(st) {
-  return `<span class="badge st-${esc(st)}">${icon(STATE_ICON[st] || "info")}${esc(STATE_LABEL[state.lang][st] || st)}</span>`;
+  return `<span class="badge st-${esc(st)}"><span class="lamp"></span>${esc(STATE_LABEL[state.lang][st] || st)}</span>`;
+}
+
+function signal(st) {
+  const cls = { ON_TRACK: "g", CONNECTED: "g", WATCH: "a", AT_RISK: "a blink", LIKELY_MISSED: "r", MISSED: "r" }[st] || "";
+  return `<span class="signal ${cls}" role="img" aria-label="${esc(STATE_LABEL[state.lang][st] || st)}"><i class="r"></i><i class="a"></i><i class="g"></i></span>`;
 }
 
 function toast(msg, kind = "") {
@@ -310,24 +321,47 @@ async function init() {
 
 // ---- landing + home ------------------------------------------------------------------------------
 
+function boardHtml() {
+  // An illustrative arrivals board using the sample trains from the demo.
+  const rows = [
+    ["92411", "FOGLINE EXPRESS", "NDLS", "06:20", `<span class="late">07:05</span>`, `<span class="late">LATE 45</span>`, ""],
+    ["93505", "PURVANCHAL INTERCITY", "GKP", "07:15", "07:15", `<span class="st risk">AT RISK 71%</span>`, ""],
+    ["93507", "RAPTI EXPRESS", "GKP", "09:15", "09:15", `<span class="st ok">BACKUP</span>`, ""],
+    ["93509", "GORAKHPUR SUPERFAST", "GKP", "11:40", "11:40", `<span class="st">ON TIME</span>`, ""],
+  ];
+  return `
+    <div class="board" aria-label="${esc(L("board_aria"))}">
+      <div class="fog" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="board-head"><span>${esc(L("board_head"))}</span><span class="clock-sm">04:40</span></div>
+      <div class="board-row cols"><span>TRAIN</span><span>NAME</span><span class="h-sm">SCH</span><span class="h-sm">EXP</span><span class="st">STATUS</span></div>
+      ${rows.map((r) => `<div class="board-row"><span>${r[0]}</span><span class="nm">${r[1]}</span><span class="h-sm">${r[3]}</span><span class="h-sm">${r[4]}</span><span class="st">${r[5]}</span></div>`).join("")}
+      <div class="board-ticker"><b>FOG MODE ▸</b> ${esc(L("board_ticker"))}</div>
+    </div>
+    <div class="board-caption">${esc(L("board_caption"))}</div>`;
+}
+
 function landingHtml(full) {
   return `
-    <section class="hero-landing">
-      <span class="eyebrow">${icon("fog")}${esc(L("eyebrow"))}</span>
-      <h1>${esc(L("hero_title"))}</h1>
-      <p class="lead">${esc(L("hero_lead"))}</p>
-      <div class="cta">
-        <a class="btn btn-primary btn-lg" href="#/new/demo">${icon("sparkles")}${esc(L("cta_demo"))}</a>
-        <a class="btn btn-lg" href="#/new/live">${icon("train")}${esc(L("cta_live"))}</a>
+    <section class="hero">
+      <div>
+        <span class="kicker">${esc(L("eyebrow"))}</span>
+        <h1>${esc(L("hero_title"))}</h1>
+        <p class="lead">${esc(L("hero_lead"))}</p>
+        <div class="cta">
+          <a class="btn btn-primary btn-lg" href="#/new/demo">${esc(L("cta_demo"))}${icon("arrow-right")}</a>
+          <a class="btn btn-lg" href="#/new/live">${esc(L("cta_live"))}</a>
+        </div>
       </div>
-    </section>
-    <section class="section grid-3">
-      ${[["bell", "f1"], ["clock", "f2"], ["swap", "f3"]].map(([ic, k]) => `
-        <div class="card feature"><div class="feature-icon">${icon(ic)}</div><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></div>`).join("")}
+      <div>${boardHtml()}</div>
     </section>
     <section class="section">
-      <div class="section-title"><h2>${esc(L("proof_title"))}</h2><a href="compare.html">${esc(L("proof_link"))} ${icon("arrow-right")}</a></div>
-      <div class="card proof">
+      <div class="section-title"><h2>${esc(L("what_title"))}</h2></div>
+      <div class="ruled">${["f1", "f2", "f3"].map((k, i) => `
+        <div><span class="no">0${i + 1}</span><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></div>`).join("")}</div>
+    </section>
+    <section class="section">
+      <div class="section-title"><h2>${esc(L("proof_title"))}</h2><a href="compare.html">${esc(L("proof_link"))} →</a></div>
+      <div class="ruled proof">
         <div><div class="big">99.3%</div><div class="lbl">${esc(L("p1"))}</div><div class="vs">${esc(L("p1_vs"))}</div></div>
         <div><div class="big">16.9%</div><div class="lbl">${esc(L("p2"))}</div><div class="vs">${esc(L("p2_vs"))}</div></div>
         <div><div class="big">0.08</div><div class="lbl">${esc(L("p3"))}</div><div class="vs">${esc(L("p3_vs"))}</div></div>
@@ -335,12 +369,12 @@ function landingHtml(full) {
     </section>
     <section class="section">
       <div class="section-title"><h2>${esc(L("how_title"))}</h2></div>
-      <ol class="steps">${["h1", "h2", "h3"].map((k) => `<li class="card"><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></li>`).join("")}</ol>
+      <ol class="steps">${["h1", "h2", "h3"].map((k, i) => `<li><span class="n">${i + 1}</span><div><h3>${esc(L(`${k}_t`))}</h3><p>${esc(L(`${k}_d`))}</p></div></li>`).join("")}</ol>
     </section>
     ${full ? `<section class="section">
       <div class="section-title"><h2>${esc(L("also_title"))}</h2></div>
-      <div class="grid-2">${[["moon", "a1"], ["message", "a2"], ["users", "a3"], ["wifi-off", "a4"]].map(([ic, k]) =>
-        `<div class="card card-pad row" style="flex-wrap:nowrap; align-items:flex-start">${icon(ic)}<span>${esc(L(k))}</span></div>`).join("")}</div>
+      <div class="also">${[["moon", "a1"], ["message", "a2"], ["users", "a3"], ["wifi-off", "a4"]].map(([ic, k]) =>
+        `<div>${icon(ic)}<span>${esc(L(k))}</span></div>`).join("")}</div>
     </section>` : ""}`;
 }
 
@@ -365,12 +399,17 @@ function journeyCard(t) {
   const [from, via, to] = t.route.split(" → ");
   const terminal = t.state === "MISSED" || t.state === "CONNECTED";
   return `
-    <button class="card journey-card st-${esc(t.state)}" data-action="open" data-id="${esc(t.trip_id)}">
-      <div class="jc-top">${badge(t.state)}<span class="chip">${icon(t.mode === "demo" ? "sparkles" : "live")}${esc(L(t.mode))}</span></div>
-      <div class="jc-route">${esc(stationName(from))} ${icon("arrow-right")} ${esc(stationName(to))}</div>
-      <div class="jc-meta"><span>${icon("calendar")} ${esc(niceDate(t.date))}</span><span>${icon("train")} ${esc(t.trains)}</span><span>${esc(L("change_at", stationName(via)))}</span></div>
-      ${terminal ? "" : `<div class="jc-risk"><div class="meter"><span style="width:${Math.max(2, Math.round((t.p_miss || 0) * 100))}%"></span></div>
-        <span class="num"><strong>${pct(t.p_miss)}%</strong> ${esc(L("chance"))}</span></div>`}
+    <button class="ticket st-${esc(t.state)}" data-action="open" data-id="${esc(t.trip_id)}">
+      <div class="t-main">
+        <span class="t-kind">${esc(L(t.mode))} · ${esc(L("ticket_kind"))}</span>
+        <span class="t-route">${esc(stationName(from))} ${icon("arrow-right")} ${esc(stationName(to))}</span>
+        <span class="t-via">${esc(L("change_at", stationName(via)))}</span>
+        <span class="t-trains">${esc(t.trains.replace(" + ", " → "))}</span>
+      </div>
+      <div class="t-stub">
+        <span class="t-date">${esc(niceDate(t.date))}</span>
+        ${terminal ? badge(t.state) : `<span class="t-pct">${pct(t.p_miss)}%<small>${esc(L("chance"))}</small></span>${badge(t.state)}`}
+      </div>
     </button>`;
 }
 
@@ -659,7 +698,7 @@ function renderStatus(v) {
   const l2 = v.trip.legs[1];
   if (!s) {
     el.className = "card status-card";
-    el.innerHTML = `<div class="band"></div><div class="status-top"><div class="status-icon">${icon("clock")}</div><div><div class="headline">${esc(L("waiting"))}</div></div></div>`;
+    el.innerHTML = `<div class="band"></div><div class="status-top">${signal("")}<div><div class="headline">${esc(L("waiting"))}</div></div></div>`;
     return;
   }
   const terminal = s.state === "MISSED" || s.state === "CONNECTED";
@@ -679,7 +718,7 @@ function renderStatus(v) {
   el.innerHTML = `
     <div class="band"></div>
     <div class="status-top">
-      <div class="status-icon">${icon(STATE_ICON[s.state] || "info")}</div>
+      ${signal(s.state)}
       <div><div class="headline">${esc(state.lang === "hi" && /^[\x00-\x7F]*$/.test(s.headline) ? HEADLINE_HI[s.state] || s.headline : s.headline)}</div><div class="subline">${esc(L(`sub_${s.state}`))}</div></div>
     </div>
     <div class="chips">${chips}</div>
@@ -866,7 +905,8 @@ function renderControl(v, full) {
   el.innerHTML = `
     <div class="card-head"><h2>${icon("sparkles")}${esc(L("demo_title"))}</h2><span class="chip accent">${esc(L("demo_badge"))}</span></div>
     <div class="card-body stack">
-      <div><div class="clock" id="sim-clock">${hhmm(sim.now)}</div><div class="clock-sub" id="sim-rel">${esc(relLabel(sim.t))}</div>
+      <div class="desk-clock"><div class="fog" aria-hidden="true"><span></span><span></span></div>
+        <div class="clock" id="sim-clock">${hhmm(sim.now)}</div><div class="clock-sub" id="sim-rel">${esc(relLabel(sim.t))}</div>
         <div class="progress"><span id="sim-prog" style="width:${prog}%"></span></div></div>
       <div class="btn-row">
         <button class="btn btn-sm" id="sim-step" data-action="sim-step" ${sim.done ? "disabled" : ""}>${esc(L("step10"))}</button>
