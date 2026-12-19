@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fogmode"
+version = "0.1.0"
+description = "Fog Mode: know early when a delayed first train puts your connection at risk."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+# The core package has no runtime dependencies so it can be zipped straight into a Lambda.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "pytest>=8", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fogmode = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
