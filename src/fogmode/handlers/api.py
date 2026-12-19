@@ -1,0 +1,148 @@
+"""HTTP API as one Lambda-proxy-style handler (API Gateway REST or HTTP API event shapes).
+
+Routes (all JSON):
+  GET    /api/health
+  GET    /api/catalog
+  GET    /api/trains?from=&via=&date=                     leg 1 options
+  GET    /api/connections?from=&via=&to=&date=&leg1_train= leg 2 options
+  GET    /api/trips[?mode=demo|live]
+  POST   /api/trips
+  GET    /api/trips/{id}
+  DELETE /api/trips/{id}
+  POST   /api/trips/{id}/sim       {"action": "step"|"run"|"reset", "steps": n, "scenario": ".."}
+  POST   /api/status               live running-status report (feed adapter / manual)
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+from collections.abc import Callable
+from typing import Any
+
+from .. import service
+from ..config import get_services
+from . import feed_simulator
+
+log = logging.getLogger("fogmode.api")
+
+Route = tuple[str, re.Pattern[str], Callable[..., tuple[int, Any]]]
+
+
+def _health(svc, params, qs, body):
+    return 200, {"ok": True}
+
+
+def _catalog(svc, params, qs, body):
+    return 200, service.catalog(svc)
+
+
+def _trains(svc, params, qs, body):
+    _need(qs, "from", "via", "date")
+    return 200, service.leg1_options(svc, qs["from"], qs["via"], qs["date"])
+
+
+def _connections(svc, params, qs, body):
+    _need(qs, "from", "via", "to", "date", "leg1_train")
+    return 200, service.leg2_options(svc, qs["from"], qs["via"], qs["to"], qs["date"], qs["leg1_train"])
+
+
+def _list_trips(svc, params, qs, body):
+    return 200, service.list_trips(svc, qs.get("mode"))
+
+
+def _create_trip(svc, params, qs, body):
+    trip = service.create_trip(svc, body)
+    return 201, service.trip_view(svc, trip.trip_id)
+
+
+def _get_trip(svc, params, qs, body):
+    return 200, service.trip_view(svc, params["trip_id"])
+
+
+def _delete_trip(svc, params, qs, body):
+    service.delete_trip(svc, params["trip_id"])
+    return 200, {"deleted": params["trip_id"]}
+
+
+def _sim(svc, params, qs, body):
+    sim = feed_simulator.handler({**body, "trip_id": params["trip_id"]}, None)
+    return 200, {"sim": sim, **service.trip_view(svc, params["trip_id"])}
+
+
+def _status(svc, params, qs, body):
+    return 202, service.ingest_status(svc, body)
+
+
+ROUTES: list[Route] = [
+    ("GET", re.compile(r"^/api/health$"), _health),
+    ("GET", re.compile(r"^/api/catalog$"), _catalog),
+    ("GET", re.compile(r"^/api/trains$"), _trains),
+    ("GET", re.compile(r"^/api/connections$"), _connections),
+    ("GET", re.compile(r"^/api/trips$"), _list_trips),
+    ("POST", re.compile(r"^/api/trips$"), _create_trip),
+    ("GET", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _get_trip),
+    ("DELETE", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _delete_trip),
+    ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/sim$"), _sim),
+    ("POST", re.compile(r"^/api/status$"), _status),
+]
+
+
+def _need(qs: dict[str, str], *keys: str) -> None:
+    missing = [k for k in keys if not qs.get(k)]
+    if missing:
+        raise service.ServiceError(f"Missing query parameters: {', '.join(missing)}")
+
+
+def _response(status: int, payload: Any) -> dict[str, Any]:
+    return {
+        "statusCode": status,
+        "headers": {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
+        },
+        "body": json.dumps(payload, default=str),
+    }
+
+
+def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
+    method = (event.get("httpMethod") or event.get("requestContext", {}).get("http", {}).get("method") or "GET")
+    method = method.upper()
+    path = event.get("path") or event.get("rawPath") or "/"
+    if method == "OPTIONS":
+        return _response(204, None)
+    qs = {k: v for k, v in (event.get("queryStringParameters") or {}).items() if v is not None}
+
+    raw = event.get("body")
+    try:
+        if raw and event.get("isBase64Encoded"):
+            raw = base64.b64decode(raw).decode("utf-8")
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict):
+            raise ValueError
+    except ValueError:
+        return _response(400, {"error": "Body must be a JSON object"})
+
+    path_matched = False
+    for route_method, pattern, fn in ROUTES:
+        m = pattern.match(path)
+        if not m:
+            continue
+        path_matched = True
+        if route_method != method:
+            continue
+        try:
+            status, payload = fn(get_services(), m.groupdict(), qs, body)
+            return _response(status, payload)
+        except service.ServiceError as e:
+            return _response(e.status, {"error": str(e)})
+        except Exception:
+            log.exception("Unhandled error on %s %s", method, path)
+            return _response(500, {"error": "Internal error"})
+    if path_matched:
+        return _response(405, {"error": f"{method} not allowed on {path}"})
+    return _response(404, {"error": f"No route for {path}"})
