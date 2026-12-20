@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 import secrets
 import uuid
@@ -19,6 +21,9 @@ from .timeutil import add_minutes, combine, fmt_dt, hhmm, minutes_between, now_i
 from .weather import DEMO_VISIBILITY, simulated_forecast
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+CODE_RE = re.compile(r"^[A-Z]{1,6}$")  # Indian Railways station codes
+TRAIN_RE = re.compile(r"^[0-9A-Z]{1,8}$")  # train numbers (5 digits today; a little room for others)
+MAX_CONTACT_LEN = 100
 PHONE_RE = re.compile(r"^\+?[0-9 ]{8,15}$")
 SIM_STEP_MIN = 10
 SIM_START_T = -180
@@ -59,6 +64,7 @@ def timetable_for(svc: Services, source: str | None):
 
 
 def leg1_options(svc: Services, from_code: str, via: str, day: str, source: str | None = None) -> list[dict[str, Any]]:
+    from_code, via = _code(from_code, "from"), _code(via, "via")
     tt = timetable_for(svc, source)
     _check_day(day)
     if source == "railradar":
@@ -70,6 +76,8 @@ def leg1_options(svc: Services, from_code: str, via: str, day: str, source: str 
 
 def leg2_options(svc: Services, from_code: str, via: str, to: str, day: str, leg1_train: str,
                  source: str | None = None) -> list[dict]:
+    from_code, via, to = _code(from_code, "from"), _code(via, "via"), _code(to, "to")
+    leg1_train = _train(leg1_train, "leg1_train")
     tt = timetable_for(svc, source)
     _check_day(day)
     try:
@@ -89,6 +97,8 @@ def check_connection(svc: Services, from_code: str, via: str, to: str, day: str,
 
     if mobility not in MOBILITY_PROFILES:
         raise ServiceError(f"mobility must be one of {', '.join(MOBILITY_PROFILES)}")
+    from_code, via, to = _code(from_code, "from"), _code(via, "via"), _code(to, "to")
+    leg1_train = _train(leg1_train, "leg1_train")
     tt = timetable_for(svc, source)
     _check_day(day)
     try:
@@ -148,6 +158,20 @@ def _check_day(day: str) -> None:
         raise ServiceError("date must be YYYY-MM-DD") from None
 
 
+def _code(value: Any, field: str = "station") -> str:
+    code = str(value or "").strip().upper()
+    if not CODE_RE.match(code):
+        raise ServiceError(f"{field} must be a station code of 1 to 6 letters, e.g. NDLS")
+    return code
+
+
+def _train(value: Any, field: str = "train_no") -> str:
+    no = str(value or "").strip().upper()
+    if not TRAIN_RE.match(no):
+        raise ServiceError(f"{field} must be a train number, e.g. 12230")
+    return no
+
+
 # ---- trips ----------------------------------------------------------------------------------
 
 
@@ -155,11 +179,15 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
     source = body.get("source") or "sample"
     tt = timetable_for(svc, source)
     if source == "railradar":
-        body = {**body, "mode": "live", **{k: str(body.get(k) or "").upper() for k in ("from", "via", "to")}}
+        body = {**body, "mode": "live"}
     required = ("from", "via", "to", "date", "leg1_train", "leg2_train")
     missing = [k for k in required if not body.get(k)]
     if missing:
         raise ServiceError(f"Missing fields: {', '.join(missing)}")
+    body = {**body, **{k: _code(body[k], k) for k in ("from", "via", "to")},
+            **{k: _train(body[k], k) for k in ("leg1_train", "leg2_train")}}
+    if body.get("leg2_date"):
+        _check_day(body["leg2_date"])
 
     mode = body.get("mode", "demo")
     if mode not in ("demo", "live"):
@@ -170,8 +198,8 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
     mobility = body.get("mobility") or "normal"
     if mobility not in MOBILITY_PROFILES:
         raise ServiceError(f"mobility must be one of {', '.join(MOBILITY_PROFILES)}")
-    contact = (body.get("contact") or "").strip()
-    if contact and not (EMAIL_RE.match(contact) or PHONE_RE.match(contact)):
+    contact = str(body.get("contact") or "").strip()
+    if contact and (len(contact) > MAX_CONTACT_LEN or not (EMAIL_RE.match(contact) or PHONE_RE.match(contact))):
         raise ServiceError("contact must be an email address or a phone number")
     _check_day(body["date"])
 
@@ -200,7 +228,8 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
     if mode == "live" and now >= leg2.sched_dep:
         raise ServiceError("That connection has already departed. Pick a later trip, or use demo mode.")
 
-    trip_id = uuid.uuid4().hex[:8]
+    trip_id = uuid.uuid4().hex  # 128 random bits: not guessable
+    owner_key = secrets.token_urlsafe(24)
     if mode == "demo":
         # Demo trips get their own private feed, so simulated reports never touch real ones.
         leg1.feed_key += f"#SIM#{trip_id}"
@@ -216,6 +245,8 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
         sleep=bool(body.get("sleep")),
         lang=_lang(body.get("lang")),
         source=source,
+        owner_hash=_hash_key(owner_key),
+        owner_key=owner_key,
     )
     svc.repo.save_trip(trip)
     svc.notifier.subscribe(trip_id, contact)
@@ -225,7 +256,9 @@ def create_trip(svc: Services, body: dict[str, Any]) -> Trip:
     else:
         svc.scheduler.schedule_trip_checks(trip_id, until=leg2.sched_dep + timedelta(minutes=30))
         svc.bus.publish(TRIP_CHECK_DUE, {"trip_id": trip_id, "now": fmt_dt(now)})
-    return svc.repo.get_trip(trip_id)  # type: ignore[return-value]
+    saved = svc.repo.get_trip(trip_id)
+    saved.owner_key = owner_key  # type: ignore[union-attr]  # handed out once, never stored
+    return saved  # type: ignore[return-value]
 
 
 def _lang(value: Any) -> str:
@@ -272,6 +305,9 @@ def switch_connection(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip
     train_no, day = body.get("train_no"), body.get("date")
     if not train_no:
         raise ServiceError("Missing field: train_no")
+    train_no = _train(train_no)
+    if day:
+        _check_day(day)
     now = _trip_now(svc, trip)
     options = timetable_for(svc, trip.source).connection_options(trip.leg1, trip.leg2.to_code, hours=24)
     match = [o["leg"] for o in options if o["leg"].train_no == train_no and (not day or o["leg"].date == day)]
@@ -472,9 +508,13 @@ def delete_trip(svc: Services, trip_id: str) -> None:
     svc.repo.delete_trip(trip_id)
 
 
-def list_trips(svc: Services, mode: str | None = None) -> list[dict[str, Any]]:
+def list_trips(svc: Services, mode: str | None = None, keys: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """The journeys this browser may open: the ones it holds keys for (and any made before keys existed)."""
     out = []
+    keys = keys or {}
     for trip in svc.repo.list_trips(mode):
+        if not may_access(trip, keys.get(trip.trip_id)):
+            continue
         latest = svc.repo.latest_snapshot(trip.trip_id)
         out.append(
             {
@@ -490,6 +530,40 @@ def list_trips(svc: Services, mode: str | None = None) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+# ---- privacy: who may open a journey, and what it shows ---------------------------------------
+
+
+def _hash_key(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def may_access(trip: Trip | None, key: str | None) -> bool:
+    """Only the browser that created a journey holds its key. Journeys made before keys existed have none."""
+    if trip is None:
+        return False
+    if trip.owner_hash is None:
+        return True
+    return bool(key) and hmac.compare_digest(trip.owner_hash, _hash_key(key))
+
+
+def authorize(svc: Services, trip_id: str, key: str | None) -> None:
+    # Same answer for "no such journey" and "not yours", so nobody can probe which journeys exist.
+    if not may_access(svc.repo.get_trip(trip_id), key):
+        raise ServiceError("Trip not found", 404)
+
+
+def mask_contact(contact: str | None) -> str:
+    """s***@gmail.com or ******4321: enough to recognise your own, useless to a harvester."""
+    c = (contact or "").strip()
+    if not c:
+        return ""
+    if "@" in c:
+        name, _, domain = c.partition("@")
+        return f"{name[:1]}***@{domain}"
+    digits = [ch for ch in c if ch.isdigit()]
+    return "******" + "".join(digits[-4:])
 
 
 def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
@@ -515,15 +589,19 @@ def trip_view(svc: Services, trip_id: str) -> dict[str, Any]:
         for s in repo.snapshots(trip_id)
     ]
     sim = repo.get_sim(trip_id)
+    public = trip.to_dict()
+    public.pop("owner_hash", None)
+    public["contact"] = mask_contact(trip.contact)
     return {
-        "trip": trip.to_dict(),
+        "trip": public,
         "interchange": station.to_dict(),
         "latest": repo.latest_snapshot(trip_id),
         "history": history,
         "observations": [o.to_dict() for o in repo.observations(trip.leg1.feed_key)],
         "leg2_observations": [o.to_dict() for o in repo.observations(trip.leg2.feed_key)],
         "alerts": repo.alerts(trip_id),
-        "inbox": repo.inbox(trip_id),
+        "inbox": [{**m, "to": mask_contact(m["to"])} if trip.contact and m.get("to") == trip.contact else m
+                  for m in repo.inbox(trip_id)],
         "sim": sim,
         "scenario": SCENARIOS[trip.scenario].to_dict() if trip.scenario in SCENARIOS else None,
         "wake_at": fmt_dt(wake_time(trip)),
@@ -555,12 +633,25 @@ def ingest_status(svc: Services, body: dict[str, Any], observed_at: datetime | N
     if not -30 <= delay <= 1440:
         raise ServiceError("delay_min must be between -30 and 1440")
     _check_day(body["date"])
+    train_no = _train(body["train_no"])
+    station = _code(body["station"]) if body.get("station") else None
+    now = now_ist()
+    reported_at = observed_at or now
+    if not observed_at and body.get("reported_at"):
+        try:
+            reported_at = parse_dt(str(body["reported_at"]))
+        except (TypeError, ValueError):
+            raise ServiceError("reported_at must be an ISO date-time") from None
+        # A report can't come from the future, and a very old one would only mislead.
+        if reported_at > now + timedelta(minutes=5) or reported_at < now - timedelta(days=2):
+            raise ServiceError("reported_at must be within the last 2 days")
+    source = "".join(ch for ch in str(body.get("source") or "manual report") if ch.isprintable())[:40]
     obs = Observation(
-        feed_key=f"{body['train_no']}#{parse_day(body['date']).isoformat()}",
-        reported_at=observed_at or (parse_dt(body["reported_at"]) if body.get("reported_at") else now_ist()),
+        feed_key=f"{train_no}#{parse_day(body['date']).isoformat()}",
+        reported_at=reported_at,
         delay_min=delay,
-        source=str(body.get("source") or "manual report")[:40],
-        station=body.get("station"),
+        source=source or "manual report",
+        station=station,
         arrived=bool(body.get("arrived")),
     )
     record_observation(svc, obs)

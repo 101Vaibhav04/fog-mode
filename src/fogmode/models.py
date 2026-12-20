@@ -160,6 +160,8 @@ class Trip:
     lang: str = "en"  # language of the explanation and alerts: "en" or "hi"
     source: str = "sample"  # "sample" (invented demo timetable) or "railradar" (real trains)
     last_polled_at: datetime | None = None  # last live-status poll (real trains)
+    owner_hash: str | None = None  # SHA-256 of the secret key the creator's browser holds (never sent out)
+    owner_key: str | None = None  # the key itself: only set right after creation, never stored
 
     @property
     def leg1(self) -> Leg:
@@ -195,6 +197,7 @@ class Trip:
             "lang": self.lang,
             "source": self.source,
             "last_polled_at": fmt_dt(self.last_polled_at) if self.last_polled_at else None,
+            "owner_hash": self.owner_hash,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -226,6 +229,7 @@ class Trip:
             lang=meta.get("lang") or "en",
             source=meta.get("source") or "sample",
             last_polled_at=parse_dt(meta["last_polled_at"]) if meta.get("last_polled_at") else None,
+            owner_hash=meta.get("owner_hash"),
         )
 
 

@@ -1,6 +1,7 @@
 """API handler tests (Lambda proxy events) plus a smoke test through the local dev server."""
 
 import json
+import re
 from datetime import timedelta
 
 import pytest
@@ -12,10 +13,25 @@ TRIP = {"from": "NDLS", "via": "LKO", "to": "GKP", "date": "2026-12-20", "leg1_t
         "leg2_train": "93505", "mode": "demo", "scenario": "creeping_delay", "contact": "me@example.com"}
 
 
-def call(method, path, body=None, qs=None):
+KEYS: dict[str, str] = {}  # journey id -> owner key, as the browser keeps them
+
+
+def call(method, path, body=None, qs=None, headers=None):
+    m = re.match(r"^/api/trips/([A-Za-z0-9]+)", path)
+    sent = {"X-Trip-Keys": ",".join(f"{k}:{v}" for k, v in KEYS.items())}
+    if m and m.group(1) in KEYS:
+        sent["X-Trip-Key"] = KEYS[m.group(1)]
     res = api.handler({"httpMethod": method, "path": path, "queryStringParameters": qs,
-                       "body": json.dumps(body) if body is not None else None})
-    return res["statusCode"], json.loads(res["body"]) if res["body"] not in (None, "null") else None
+                       "body": json.dumps(body) if body is not None else None, "headers": {**sent, **(headers or {})}})
+    data = json.loads(res["body"]) if res["body"] not in (None, "null") else None
+    if method == "POST" and path == "/api/trips" and res["statusCode"] == 201:
+        KEYS[data["trip"]["trip_id"]] = data["owner_key"]
+    return res["statusCode"], data
+
+
+@pytest.fixture(autouse=True)
+def _fresh_keys():
+    KEYS.clear()
 
 
 def test_catalog_and_options(svc):
@@ -40,7 +56,7 @@ def test_demo_trip_lifecycle(svc):
 
     status, view = call("POST", f"/api/trips/{trip_id}/sim", {"action": "run"})
     assert view["sim"]["done"] and view["trip"]["state"] == "MISSED"
-    assert [m["to"] for m in view["inbox"]] == ["me@example.com"] * 3
+    assert [m["to"] for m in view["inbox"]] == ["m***@example.com"] * 3  # masked in the API
 
     status, view = call("POST", f"/api/trips/{trip_id}/sim", {"action": "reset", "scenario": "on_time"})
     assert view["trip"]["state"] == "ON_TRACK" and view["alerts"] == [] and view["inbox"] == []

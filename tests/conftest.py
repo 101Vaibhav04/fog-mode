@@ -6,6 +6,7 @@ import pytest
 
 os.environ["FOGMODE_WEATHER"] = "off"  # never call the real weather API from tests
 os.environ["FOGMODE_RAILRADAR"] = "off"  # ... or RailRadar (tests that need it build their own fake client)
+os.environ.setdefault("FOGMODE_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")  # TestClient's host name
 
 from fogmode.models import Leg, Observation, Station
 from fogmode.timeutil import IST, add_minutes, combine

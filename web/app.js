@@ -244,14 +244,28 @@ function toast(msg, kind = "") {
   setTimeout(() => el.remove(), 3200);
 }
 
+// Each journey has a secret key that only this browser holds; the server needs it to open the journey.
+const KEYS_KEY = "fogmode-keys";
+function tripKeys() {
+  try { return JSON.parse(localStorage.getItem(KEYS_KEY) || "{}") || {}; } catch (_) { return {}; }
+}
+function saveTripKeys(keys) { localStorage.setItem(KEYS_KEY, JSON.stringify(keys)); }
+
 async function api(path, opts = {}) {
+  const keys = tripKeys();
+  const headers = { "Content-Type": "application/json" };
+  const one = path.match(/^\/trips\/([A-Za-z0-9]+)/);
+  if (one && keys[one[1]]) headers["X-Trip-Key"] = keys[one[1]];
+  if (/^\/trips(\?|$)/.test(path)) headers["X-Trip-Keys"] = Object.entries(keys).map(([id, k]) => `${id}:${k}`).join(",");
   const res = await fetch(API + path, {
-    headers: { "Content-Type": "application/json" },
     ...opts,
+    headers,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = res.status === 204 ? null : await res.json();
   if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  if (data && data.owner_key && data.trip) { keys[data.trip.trip_id] = data.owner_key; saveTripKeys(keys); }
+  if (one && opts.method === "DELETE" && path === `/trips/${one[1]}`) { delete keys[one[1]]; saveTripKeys(keys); }
   if (!opts.method || opts.method === "GET") showOffline(res.headers.get("X-Fogmode-Offline"));
   return data;
 }

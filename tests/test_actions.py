@@ -144,7 +144,8 @@ def test_outcome_answers_are_scored_against_the_forecast_an_hour_before(svc):
     assert service.outcome_stats(svc, "demo")["missed"] == 0
 
     path = f"/api/trips/{made.trip_id}/outcome"
-    res = api.handler({"httpMethod": "POST", "path": path, "body": '{"made_it": "yes"}'})
+    res = api.handler({"httpMethod": "POST", "path": path, "body": '{"made_it": "yes"}',
+                       "headers": {"X-Trip-Key": made.owner_key}})
     assert res["statusCode"] == 400
     res = api.handler({"httpMethod": "GET", "path": "/api/outcomes", "queryStringParameters": {"mode": "live"}})
     assert res["statusCode"] == 200

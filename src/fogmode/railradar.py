@@ -149,15 +149,16 @@ class RailRadar:
         return data
 
     def schedule(self, train_no: str) -> dict[str, Any]:
-        return _unwrap(self.get("schedule", f"/trains/{urllib.parse.quote(train_no)}"))
+        return _unwrap(self.get("schedule", f"/trains/{urllib.parse.quote(train_no, safe='')}"))
 
     def between(self, from_code: str, to_code: str, day: str) -> list[dict[str, Any]]:
-        data = _unwrap(self.get("between", f"/trains/between/{from_code}/{to_code}", {"date": day}))
+        q = lambda v: urllib.parse.quote(str(v), safe="")  # noqa: E731  # never let input reshape the URL
+        data = _unwrap(self.get("between", f"/trains/between/{q(from_code)}/{q(to_code)}", {"date": day}))
         trains = data.get("trains") if isinstance(data, dict) else data
         return list(trains or [])
 
     def live(self, train_no: str, day: str) -> dict[str, Any]:
-        return _unwrap(self.get("live", f"/trains/{urllib.parse.quote(train_no)}/live", {"date": day}))
+        return _unwrap(self.get("live", f"/trains/{urllib.parse.quote(train_no, safe='')}/live", {"date": day}))
 
     # running status -> Observation ---------------------------------------------------------
 

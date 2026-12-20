@@ -9,8 +9,9 @@ Routes (all JSON):
   GET    /api/fog                  tonight's fog forecast at every station
   GET    /api/stations?q=          find any Indian station by code or name (en/hi)
   GET    /api/stations/{code}      station guide: help, change times, trains
-  GET    /api/trips[?mode=demo|live]
-  POST   /api/trips
+  GET    /api/trips[?mode=demo|live]       the journeys named in X-Trip-Keys: "id:key,id:key"
+  POST   /api/trips                        returns owner_key once: every /api/trips/{id}... call needs it
+                                            in an X-Trip-Key header (wrong or missing key: 404)
   GET    /api/trips/{id}
   DELETE /api/trips/{id}
   POST   /api/trips/{id}/sim       {"action": "step"|"run"|"reset", "steps": n, "scenario": ".."}
@@ -34,6 +35,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import re
 from collections.abc import Callable
 from typing import Any
@@ -85,12 +87,13 @@ def _station(svc, params, qs, body):
 
 
 def _list_trips(svc, params, qs, body):
-    return 200, service.list_trips(svc, qs.get("mode"))
+    return 200, service.list_trips(svc, qs.get("mode"), params.get("_keys"))
 
 
 def _create_trip(svc, params, qs, body):
     trip = service.create_trip(svc, body)
-    return 201, service.trip_view(svc, trip.trip_id)
+    # The journey's secret key, shown once: the browser keeps it, the server only keeps its hash.
+    return 201, {**service.trip_view(svc, trip.trip_id), "owner_key": trip.owner_key}
 
 
 def _get_trip(svc, params, qs, body):
@@ -206,28 +209,61 @@ def _need(qs: dict[str, str], *keys: str) -> None:
         raise service.ServiceError(f"Missing query parameters: {', '.join(missing)}")
 
 
-def _response(status: int, payload: Any) -> dict[str, Any]:
-    return {
-        "statusCode": status,
-        "headers": {
-            "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Content-Type",
-            "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
-        },
-        "body": json.dumps(payload, default=str),
+MAX_BODY_BYTES = 16 * 1024
+MAX_QUERY_VALUE = 100
+MAX_LISTED_KEYS = 200
+
+
+def allowed_origins() -> set[str]:
+    """Other sites allowed to call the API from a browser (comma-separated). Default: none, same-origin only."""
+    return {o.strip() for o in os.environ.get("FOGMODE_ALLOWED_ORIGINS", "").split(",") if o.strip()}
+
+
+def _response(status: int, payload: Any, origin: str | None = None) -> dict[str, Any]:
+    headers = {
+        "Content-Type": "application/json",
+        # Journeys are personal: never keep them in a shared browser's or proxy's cache.
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     }
+    if origin and origin in allowed_origins():
+        headers.update({
+            "Access-Control-Allow-Origin": origin,
+            "Vary": "Origin",
+            "Access-Control-Allow-Headers": "Content-Type, X-Trip-Key, X-Trip-Keys",
+            "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
+            "Access-Control-Max-Age": "600",
+        })
+    return {"statusCode": status, "headers": headers, "body": json.dumps(payload, default=str)}
+
+
+def _keys(header: str | None) -> dict[str, str]:
+    """X-Trip-Keys: "trip_id:key,trip_id:key" for the journeys this browser created."""
+    out: dict[str, str] = {}
+    for pair in (header or "").split(",")[:MAX_LISTED_KEYS]:
+        trip_id, sep, key = pair.strip().partition(":")
+        if sep and trip_id and key:
+            out[trip_id] = key
+    return out
 
 
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     method = (event.get("httpMethod") or event.get("requestContext", {}).get("http", {}).get("method") or "GET")
     method = method.upper()
     path = event.get("path") or event.get("rawPath") or "/"
+    headers = {str(k).lower(): str(v) for k, v in (event.get("headers") or {}).items()}
+    origin = headers.get("origin")
     if method == "OPTIONS":
-        return _response(204, None)
+        return _response(204, None, origin)
     qs = {k: v for k, v in (event.get("queryStringParameters") or {}).items() if v is not None}
+    if any(len(str(v)) > MAX_QUERY_VALUE for v in qs.values()) or len(qs) > 20:
+        return _response(400, {"error": "Query parameters are too long"}, origin)
 
     raw = event.get("body")
+    if raw and len(raw) > MAX_BODY_BYTES * (4 / 3 if event.get("isBase64Encoded") else 1):
+        return _response(413, {"error": "Request body is too large"}, origin)
     try:
         if raw and event.get("isBase64Encoded"):
             raw = base64.b64decode(raw).decode("utf-8")
@@ -235,7 +271,7 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         if not isinstance(body, dict):
             raise ValueError
     except ValueError:
-        return _response(400, {"error": "Body must be a JSON object"})
+        return _response(400, {"error": "Body must be a JSON object"}, origin)
 
     path_matched = False
     for route_method, pattern, fn in ROUTES:
@@ -246,13 +282,19 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         if route_method != method:
             continue
         try:
-            status, payload = fn(get_services(), m.groupdict(), qs, body)
-            return _response(status, payload)
+            svc = get_services()
+            params = m.groupdict()
+            if "trip_id" in params:  # every journey route needs the journey's key
+                service.authorize(svc, params["trip_id"], headers.get("x-trip-key"))
+            if fn is _list_trips:
+                params["_keys"] = _keys(headers.get("x-trip-keys"))
+            status, payload = fn(svc, params, qs, body)
+            return _response(status, payload, origin)
         except service.ServiceError as e:
-            return _response(e.status, {"error": str(e)})
+            return _response(e.status, {"error": str(e)}, origin)
         except Exception:
             log.exception("Unhandled error on %s %s", method, path)
-            return _response(500, {"error": "Internal error"})
+            return _response(500, {"error": "Internal error"}, origin)
     if path_matched:
-        return _response(405, {"error": f"{method} not allowed on {path}"})
-    return _response(404, {"error": f"No route for {path}"})
+        return _response(405, {"error": f"{method} not allowed on {path}"}, origin)
+    return _response(404, {"error": f"No route for {path}"}, origin)

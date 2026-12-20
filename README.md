@@ -244,8 +244,8 @@ Demo trips use a private feed key (`…#SIM#<trip id>`), so simulated reports ne
 | GET | `/api/catalog` | stations, corridors, scenarios |
 | GET | `/api/trains?from=&via=&date=` | first-leg options |
 | GET | `/api/connections?from=&via=&to=&date=&leg1_train=` | feasible connections with gap and buffer |
-| GET / POST | `/api/trips` | list / create (`mode`: `demo` or `live`) |
-| GET / DELETE | `/api/trips/{id}` | full view (risk, explanation, alternatives, history, updates, alerts) / stop watching |
+| GET / POST | `/api/trips` | list your journeys (`X-Trip-Keys: id:key,...`) / create (`mode`: `demo` or `live`; returns `owner_key` once) |
+| GET / DELETE | `/api/trips/{id}` | full view (risk, explanation, alternatives, history, updates, alerts) / stop watching. Every `/api/trips/{id}...` call needs `X-Trip-Key` |
 | POST | `/api/trips/{id}/sim` | demo controls: `{"action": "step" \| "run" \| "reset", "steps", "scenario"}` |
 | POST | `/api/status` | running-status report: `{"train_no", "date", "delay_min", "source", "arrived"}` |
 | POST | `/api/trips/{id}/settings` | sleep mode, language |
@@ -262,6 +262,25 @@ Demo trips use a private feed key (`…#SIM#<trip id>`), so simulated reports ne
 | GET | `/api/railradar` | real trains on or off, requests left this month |
 
 `/api/trains` and `/api/connections` take `&source=railradar` for real trains.
+
+## Security
+
+Fog Mode has no accounts or passwords, so login attacks (replay, brute force, user enumeration, session
+time-outs, password reset) don't apply. What it does protect:
+
+| Risk | What Fog Mode does |
+|---|---|
+| Someone else opening or changing your journey | Journey IDs are 128-bit random. Creating a journey returns a secret key once; the browser keeps it and sends it as `X-Trip-Key`. The server stores only its SHA-256 hash. A wrong or missing key gets the same 404 as a journey that doesn't exist. |
+| Harvesting travellers' emails and phone numbers | `GET /api/trips` lists only the journeys whose keys the browser sends (`X-Trip-Keys`). Contacts are masked in every response (`s***@gmail.com`, `******3210`); only the notifier sees the full address. |
+| Bad input | Station codes (1–6 letters), train numbers, dates and report times are checked; report times can't be in the future or over 2 days old. Bodies over 16 KB and long query values are refused. Values sent on to RailRadar are URL-escaped. |
+| Cross-site calls | No `Access-Control-Allow-Origin` by default (same origin only). Set `FOGMODE_ALLOWED_ORIGINS` to allow a separate front-end origin. |
+| Caching, sniffing, framing, leaks | API: `Cache-Control: no-store`, `nosniff`, `Referrer-Policy: no-referrer`. Web pages: a strict Content-Security-Policy (scripts from the site only), `X-Frame-Options: DENY`, and a Permissions-Policy that also blocks clipboard reading. Share tokens sit after the `#`, so they are never sent as a Referer. |
+| Fingerprinting and Host-header tricks | The local server hides its name, has no `/docs` or `/openapi.json`, and only answers to `FOGMODE_ALLOWED_HOSTS` (default `localhost,127.0.0.1`). |
+| Flooding | The local server limits each client to 600 reads and 300 changes a minute (429 with `Retry-After`). |
+
+**On AWS** (part of the deployment, not this code): put the same page headers on CloudFront as a response
+headers policy, adding `Strict-Transport-Security`; use API Gateway throttling and a WAF rate rule for
+flooding; and set `FOGMODE_ALLOWED_ORIGINS` only if the web app and API are on different origins.
 
 ## Project layout
 
