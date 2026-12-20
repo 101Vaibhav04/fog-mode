@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import get_services
 from .handlers import api, feed_poller
+from .handlers.web import SECURITY_HEADERS
 from .models import State
 from .timeutil import now_ist
 
@@ -86,19 +87,7 @@ ALLOWED_HOSTS = [h.strip() for h in os.environ.get("FOGMODE_ALLOWED_HOSTS", "loc
                  if h.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
-# Security headers for the web app. On AWS the same set goes on CloudFront as a response headers policy.
-SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; "
-        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-    ),
-    "X-Frame-Options": "DENY",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=()",
-    "Cross-Origin-Opener-Policy": "same-origin",
-}
+# Security headers for the web app: the same set the web Lambda (and CloudFront's headers policy) sends on AWS.
 
 # A simple per-client limit: generous for a person (the demo player posts about once a second),
 # hard on scripts hammering the API. On AWS, API Gateway throttling and WAF rate rules do this job.

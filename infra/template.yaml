@@ -1,0 +1,387 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Fog Mode on AWS. API Gateway sends /api/* to the API Lambda and everything else to a small Lambda that
+  serves the web app (or, with CloudFront=true, CloudFront serves it from S3 and forwards /api/*).
+  DynamoDB holds journeys; EventBridge carries train-status and risk events; EventBridge Scheduler
+  checks each live journey every 5 minutes. Deploy with: python scripts/deploy_aws.py
+
+Parameters:
+  RailRadarParam:
+    Type: String
+    Default: /fogmode/railradar-api-key
+    Description: SSM SecureString holding the RailRadar key (real trains). Missing = real trains off.
+  EmailFrom:
+    Type: String
+    Default: ""
+    Description: A sender verified in Amazon SES to email alerts. Empty = alerts stay in the in-app inbox.
+
+  CloudFront:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >
+      Serve the web app from S3 through CloudFront. New AWS accounts must be verified by AWS Support before
+      they can create distributions; until then the web Lambda serves it.
+
+Conditions:
+  SendEmail: !Not [!Equals [!Ref EmailFrom, ""]]
+  UseCloudFront: !Equals [!Ref CloudFront, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 1024
+    Timeout: 29
+    Environment:
+      Variables:
+        FOGMODE_ENV: aws
+        FOGMODE_TABLE: !Ref Table
+        FOGMODE_BUS: !Ref Bus
+        FOGMODE_BUS_ARN: !GetAtt Bus.Arn
+        FOGMODE_SCHEDULE_GROUP: !Ref TripSchedules
+        FOGMODE_SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+        FOGMODE_RAILRADAR_PARAM: !Ref RailRadarParam
+        FOGMODE_EMAIL_FROM: !Ref EmailFrom
+
+Resources:
+  # ---- data -------------------------------------------------------------------------------------
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: fogmode
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      SSESpecification: { SSEEnabled: true }
+
+  # ---- events -----------------------------------------------------------------------------------
+  Bus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: fogmode
+
+  TripSchedules:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: fogmode-trips
+
+  SchedulerRole:  # lets each journey's schedule put TripCheckDue on the bus, nothing else
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: put-trip-checks
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: !GetAtt Bus.Arn
+
+  # ---- functions --------------------------------------------------------------------------------
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.build/lambda  # per function: `cloudformation package` ignores Globals
+      FunctionName: fogmode-api
+      Description: The HTTP API (journeys, demo player, station guide, fog check)
+      Handler: fogmode.handlers.api.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - EventBridgePutEventsPolicy: { EventBusName: !Ref Bus }
+        - Version: "2012-10-17"
+          Statement:  # per-journey schedules, and reading the RailRadar key
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:UpdateSchedule, scheduler:DeleteSchedule]
+              Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/fogmode-trips/*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerRole.Arn
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${RailRadarParam}
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+            PayloadFormatVersion: "1.0"
+
+  RiskEvaluatorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.build/lambda  # per function: `cloudformation package` ignores Globals
+      FunctionName: fogmode-risk-evaluator
+      Description: Re-scores a live journey when its train reports in or its 5-minute check is due
+      Handler: fogmode.handlers.risk_evaluator.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - EventBridgePutEventsPolicy: { EventBusName: !Ref Bus }
+        - Version: "2012-10-17"
+          Statement:  # per-journey schedules, and reading the RailRadar key
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:UpdateSchedule, scheduler:DeleteSchedule]
+              Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/fogmode-trips/*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerRole.Arn
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${RailRadarParam}
+      Events:
+        StatusOrCheck:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref Bus
+            Pattern:
+              detail-type: [TrainStatusUpdated, TripCheckDue]
+            RetryPolicy: { MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 900 }
+            DeadLetterConfig: { Type: SQS }
+
+  NotifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.build/lambda  # per function: `cloudformation package` ignores Globals
+      FunctionName: fogmode-notifier
+      Description: Delivers an alert when a live journey's risk changes
+      Handler: fogmode.handlers.notifier.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: "*"
+              Condition:
+                StringEquals: { "ses:FromAddress": !If [SendEmail, !Ref EmailFrom, "none@invalid"] }
+      Events:
+        RiskChanged:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref Bus
+            Pattern:
+              detail-type: [ConnectionRiskChanged]
+            RetryPolicy: { MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 900 }
+            DeadLetterConfig: { Type: SQS }
+
+  WebFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.build/lambda  # per function: `cloudformation package` ignores Globals
+      FunctionName: fogmode-web
+      Description: Serves the web app (web/, bundled) with the security headers
+      Handler: fogmode.handlers.web.handler
+      MemorySize: 256
+      Timeout: 10
+      Events:
+        Site:
+          Type: HttpApi  # no path: the $default route, i.e. everything that is not /api/*
+          Properties:
+            ApiId: !Ref HttpApi
+            PayloadFormatVersion: "1.0"
+
+  FeedPollerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.build/lambda  # per function: `cloudformation package` ignores Globals
+      FunctionName: fogmode-feed-poller
+      Description: Every 5 minutes, fetch real running status for journeys in progress (RailRadar)
+      Handler: fogmode.handlers.feed_poller.handler
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - EventBridgePutEventsPolicy: { EventBusName: !Ref Bus }
+        - Version: "2012-10-17"
+          Statement:  # per-journey schedules, and reading the RailRadar key
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:UpdateSchedule, scheduler:DeleteSchedule]
+              Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/fogmode-trips/*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerRole.Arn
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${RailRadarParam}
+      Events:
+        Every5Minutes:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(5 minutes)
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/fogmode-api, RetentionInDays: 14 }
+  EvaluatorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/fogmode-risk-evaluator, RetentionInDays: 14 }
+  NotifierLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/fogmode-notifier, RetentionInDays: 14 }
+  PollerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/fogmode-feed-poller, RetentionInDays: 14 }
+  WebLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/fogmode-web, RetentionInDays: 14 }
+
+  # ---- API --------------------------------------------------------------------------------------
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: Fog Mode (the web app and /api/*)
+      DefaultRouteSettings:  # rate limit for the whole API: stops a script from flooding it
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
+
+  # ---- website on CloudFront (only with CloudFront=true) -------------------------------------------
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Condition: UseCloudFront
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  WebBucketPolicy:  # only this CloudFront distribution may read the bucket
+    Type: AWS::S3::BucketPolicy
+    Condition: UseCloudFront
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${WebBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  WebOriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: UseCloudFront
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub fogmode-web-${AWS::StackName}
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SecurityHeaders:
+    # The same headers the local dev server sends, plus HSTS. Override is off, so the API keeps its
+    # own stricter CSP ("default-src 'none'") and the web pages get this one.
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Condition: UseCloudFront
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub fogmode-security-${AWS::StackName}
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: false
+            ContentSecurityPolicy: >-
+              default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+              font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none';
+              base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: true
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=()
+              Override: true
+            - Header: Cross-Origin-Opener-Policy
+              Value: same-origin
+              Override: true
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: UseCloudFront
+    Properties:
+      DistributionConfig:
+        Comment: Fog Mode
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200  # includes edge locations in India
+        DefaultRootObject: index.html
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccess.Id
+            S3OriginConfig: { OriginAccessIdentity: "" }
+          - Id: api
+            DomainName: !Sub ${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
+          ResponseHeadersPolicyId: !Ref SecurityHeaders
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad  # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: !Ref SecurityHeaders
+
+Outputs:
+  SiteUrl:
+    Description: Open this
+    Value: !If
+      - UseCloudFront
+      - !Sub https://${Distribution.DomainName}
+      - !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  ApiEndpoint:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  DistributionId:
+    Condition: UseCloudFront
+    Value: !Ref Distribution
+  WebBucketName:
+    Condition: UseCloudFront
+    Value: !Ref WebBucket
+  TableName:
+    Value: !Ref Table
+  EventBusName:
+    Value: !Ref Bus

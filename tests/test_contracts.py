@@ -1,4 +1,4 @@
-"""Port contracts. Any adapter (local today, cloud later) must pass these.
+"""Port contracts. Every adapter, local and AWS (DynamoDB via moto), must pass these.
 
 To add an adapter, append a factory to the relevant list.
 """
@@ -11,15 +11,21 @@ from fogmode.adapters.local import LocalEventBus, LocalScheduler, LocalTable
 from fogmode.events import TRIP_CHECK_DUE
 from fogmode.timeutil import now_ist
 
-TABLES = [
-    pytest.param(lambda tmp: LocalTable(), id="local-memory"),
-    pytest.param(lambda tmp: LocalTable(tmp / "db.json"), id="local-json"),
-]
+TABLES = ["local-memory", "local-json", "dynamodb"]
 
 
 @pytest.fixture(params=TABLES)
-def table(request, tmp_path):
-    return request.param(tmp_path)
+def table(request, tmp_path, monkeypatch):
+    if request.param == "local-memory":
+        yield LocalTable()
+    elif request.param == "local-json":
+        yield LocalTable(tmp_path / "db.json")
+    else:  # the AWS adapter, against moto's in-memory DynamoDB
+        pytest.importorskip("moto")
+        from aws_fakes import fake_aws, make_table
+
+        with fake_aws(monkeypatch):
+            yield make_table()
 
 
 def test_put_get_delete(table):

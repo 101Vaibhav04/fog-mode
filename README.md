@@ -11,6 +11,8 @@ could take instead.
 
 Built for **WeMakeDevs Winter Hacks** (AWS Builder Center) on the *Fog Mode* project idea.
 
+**Try it live on AWS:** <https://3a73fqmslh.execute-api.ap-south-1.amazonaws.com> (Mumbai region; start with *Try a foggy night*).
+
 > **Sample data.** The trains and timetables in this repo are invented for the demo. They are not real
 > Indian Railways schedules. Live train-status reports come from a simulator (demo mode) or from
 > `POST /api/status` (live mode: a feed adapter or a manual / crowd report). Real trains are optional:
@@ -171,30 +173,58 @@ Other optional settings: `FOGMODE_WEATHER=off` skips the Open-Meteo forecast (of
 ## Architecture
 
 Built "cloud-shaped" from the start. The business logic depends only on four small **ports**.
-Today each port has a local adapter. The cloud adapters slot in without touching the engine, the handlers or the UI.
+Each port has a local adapter (laptop) and an AWS adapter (`src/fogmode/adapters/aws.py`); `FOGMODE_ENV=aws`
+picks the AWS ones. The engine, the handlers and the UI are the same code in both places.
 
-### On AWS (planned)
+### On AWS
 
-Each box is one of the Lambda-shaped handlers in `src/fogmode/handlers/`, or the AWS service behind a port.
+Deployed as one CloudFormation stack (`infra/template.yaml`) in `ap-south-1` (Mumbai). Each box is one of the
+Lambda-shaped handlers in `src/fogmode/handlers/`, or the AWS service behind a port.
 
 ```mermaid
 flowchart LR
-    user(["Traveller<br/>phone or laptop"]) --> site["Static web app<br/>S3 + CloudFront"]
-    site -->|"HTTPS /api"| apigw["API Gateway"]
-    apigw --> api["Lambda: api"]
-    api --> ddb[("DynamoDB<br/>single table")]
-    api -->|"TrainStatusUpdated"| bus{{"EventBridge bus"}}
-    sched["EventBridge Scheduler<br/>TripCheckDue, every minute"] --> risk
-    poller["Lambda: feed_poller<br/>every 15 min while a trip runs"] -->|"running status"| rr["RailRadar API<br/>unofficial"]
+    user(["Traveller<br/>phone or laptop"]) -->|"HTTPS"| apigw["API Gateway HTTP API<br/>throttled"]
+    apigw -->|"web app"| web["Lambda: fogmode-web<br/>files + security headers"]
+    apigw -->|"/api/*"| api["Lambda: fogmode-api"]
+    api --> ddb[("DynamoDB<br/>single table + GSI")]
+    api -->|"live journey:<br/>TripCheckDue, TrainStatusUpdated"| bus{{"EventBridge bus: fogmode"}}
+    api -->|"one schedule per live journey,<br/>ends when the connection leaves"| sched["EventBridge Scheduler<br/>every 5 min"]
+    sched -->|"TripCheckDue"| bus
+    poller["Lambda: fogmode-feed-poller<br/>every 5 min"] -->|"running status"| rr["RailRadar API<br/>unofficial"]
     poller --> bus
-    bus --> risk["Lambda: risk_evaluator<br/>engine: P(miss), state machine"]
+    bus -->|"rule"| risk["Lambda: fogmode-risk-evaluator<br/>engine: P(miss), state machine"]
     risk --> ddb
     risk -.->|"fog forecast"| om["Open-Meteo"]
     risk -->|"ConnectionRiskChanged<br/>transitions only"| bus
-    bus --> notify["Lambda: notifier"]
-    notify --> sns["SNS<br/>SMS / email"]
-    sns --> user
+    bus -->|"rule"| notify["Lambda: fogmode-notifier"]
+    notify --> ddb
+    notify -.->|"optional"| ses["Amazon SES email"]
+    ssm["SSM Parameter Store<br/>RailRadar key, encrypted"] -.-> poller
 ```
+
+- **Demo journeys** replay a whole fog night in seconds, and every step reads what the last one wrote, so the
+  API Lambda handles their events in order, in-process. **Live journeys** go through EventBridge: rules invoke
+  the evaluator and notifier Lambdas, with retries and a dead-letter queue (SQS) for events that keep failing.
+- **Alerts** land in the journey's in-app inbox (DynamoDB). Email through Amazon SES turns on with
+  `--email-from` once a sender is verified. Text messages are not sent: Indian SMS needs a registered (DLT) sender.
+- **Secrets:** the RailRadar key lives in SSM Parameter Store as a SecureString, never in the code or the repo.
+- **The web app** is served by a small Lambda on the same API Gateway, so the site and the API share one
+  HTTPS origin. The stack can serve it from S3 through CloudFront instead (`--cloudfront`), but new AWS
+  accounts must be verified by AWS Support before they can create CloudFront distributions.
+
+### Deploy it
+
+Needs the AWS CLI with a profile (`aws configure --profile fogmode`), Python 3.12 and `pip install -e ".[dev]"`.
+
+```
+python scripts/deploy_aws.py                    # build, deploy the stack, upload web/, print the URL
+python scripts/deploy_aws.py --railradar-key    # also copy RAILRADAR_API_KEY from .env into SSM
+python scripts/deploy_aws.py --cloudfront       # serve web/ from S3 + CloudFront (verified accounts only)
+python scripts/deploy_aws.py --destroy          # remove everything it created
+```
+
+The first deploy takes about 3 minutes (10 with CloudFront). It uses `aws cloudformation package/deploy`, so
+the SAM CLI is not needed.
 
 ### Ports and local adapters
 
@@ -211,17 +241,18 @@ flowchart LR
  Scheduler port ── TripCheckDue every minute for live trips ──► risk_evaluator
 ```
 
-| Port | Local adapter (now) | Planned cloud adapter |
+| Port | Local adapter | AWS adapter (`adapters/aws.py`) |
 |---|---|---|
-| `Table` (single table, one GSI) | `LocalTable`: in-memory + JSON file | DynamoDB |
-| `EventBus` | `LocalEventBus`: in-process, EventBridge-shaped events | EventBridge custom bus and rules |
-| `Scheduler` | `LocalScheduler`, plus the dev server ticker | EventBridge Scheduler |
-| `Notifier` | `LocalInboxNotifier`: shown in the UI | SNS (email / SMS) |
+| `Table` (single table, one GSI) | `LocalTable`: in-memory + JSON file | `DynamoTable`: DynamoDB, strongly consistent reads |
+| `EventBus` | `LocalEventBus`: in-process, EventBridge-shaped events | `EventBridgeBus`: the `fogmode` bus (demo journeys stay in-process) |
+| `Scheduler` | `LocalScheduler`, plus the dev server ticker | `EventBridgeScheduler`: one self-deleting schedule per live journey |
+| `Notifier` | `LocalInboxNotifier`: shown in the UI | `CloudNotifier`: in-app inbox, optional SES email |
 
 - **Handlers** are Lambda-shaped: `handler(event, context)` takes API Gateway proxy events or EventBridge events.
   The local dev server and local bus call exactly those functions.
-- **Contract tests** (`tests/test_contracts.py`) define what every adapter must do. A cloud adapter is added
-  to the same parametrised lists.
+- **Contract tests** (`tests/test_contracts.py`) define what every adapter must do; the DynamoDB adapter runs
+  them too, against moto. `tests/test_aws.py` runs a demo and a live journey with `FOGMODE_ENV=aws` on moto's
+  DynamoDB, EventBridge and Scheduler.
 - The **core package has no runtime dependencies**. FastAPI and uvicorn are only for the local dev server.
 
 ### Data model (single table)
@@ -278,9 +309,13 @@ time-outs, password reset) don't apply. What it does protect:
 | Fingerprinting and Host-header tricks | The local server hides its name, has no `/docs` or `/openapi.json`, and only answers to `FOGMODE_ALLOWED_HOSTS` (default `localhost,127.0.0.1`). |
 | Flooding | The local server limits each client to 600 reads and 300 changes a minute (429 with `Retry-After`). |
 
-**On AWS** (part of the deployment, not this code): put the same page headers on CloudFront as a response
-headers policy, adding `Strict-Transport-Security`; use API Gateway throttling and a WAF rate rule for
-flooding; and set `FOGMODE_ALLOWED_ORIGINS` only if the web app and API are on different origins.
+**On AWS** (`infra/template.yaml`): the web Lambda sends the same page headers, plus
+`Strict-Transport-Security`, and serves only files that exist in `web/` (no paths built from the request).
+API Gateway is HTTPS-only and throttles everything (50 requests a second, bursts of 100). The web app and API
+share one origin, so no CORS is needed. With `--cloudfront`, a response headers policy sends the same
+headers and the S3 bucket is private, readable only by the distribution. Each Lambda gets only the
+permissions it uses; the scheduler's role can only put events on the `fogmode` bus. A WAF rate rule would add
+per-client limits, but it costs money, so it is not deployed.
 
 ## Project layout
 
@@ -289,6 +324,7 @@ src/fogmode/
   engine/            core.py (estimates), states.py (alert state machine), evaluate.py (explain + alternatives)
   handlers/          api, risk_evaluator, notifier, feed_simulator, feed_poller   (Lambda-shaped)
   adapters/local.py  local table, event bus, scheduler, notifier
+  adapters/aws.py    DynamoDB, EventBridge, EventBridge Scheduler, notifier (in-app inbox, optional SES)
   ports.py           the four infrastructure interfaces
   repository.py      single-table key design
   service.py         use-cases (create trip, evaluate, simulate, ingest status)
@@ -304,7 +340,8 @@ src/fogmode/
   devserver.py       local FastAPI server (dev only)
   replay.py          CLI: python -m fogmode.replay <scenario>
 web/                 app, compare and share pages, service worker (no framework, no build step)
-scripts/             make_station_directory.py, make_sample_timetable.py, make_icons.py
+infra/template.yaml  the AWS stack (CloudFormation with the SAM transform)
+scripts/             deploy_aws.py, make_station_directory.py, make_sample_timetable.py, make_icons.py
 tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost, planner
 ```
 
@@ -313,7 +350,7 @@ tests/               engine, scenarios, contracts, API, learning, weather, i18n,
 - [x] Phases 0–5: skeleton, models and sample data, risk engine, local adapters, handlers, simulator, dev server, web UI
 - [x] Phase 7: edge cases (overnight rollover, overdue train, departed connection, impossible connection), README
 - [x] Features 1–14 above (RailRadar is built but off until a key is set)
-- [ ] Phase 6: cloud deployment (DynamoDB, EventBridge, EventBridge Scheduler, SNS, Lambda, API Gateway). See `PLAN.md`.
+- [x] Phase 6: live on AWS (API Gateway, Lambda, DynamoDB, EventBridge, EventBridge Scheduler, SQS, SSM; CloudFront + S3 ready once the account is verified)
 
 ## AI tools used
 

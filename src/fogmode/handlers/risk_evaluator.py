@@ -7,7 +7,7 @@ from typing import Any
 from .. import service
 from ..config import get_services
 from ..events import TRAIN_STATUS_UPDATED, TRIP_CHECK_DUE
-from ..timeutil import parse_dt
+from ..timeutil import now_ist, parse_dt
 
 
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
@@ -18,7 +18,8 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         now = parse_dt(detail["observed_at"])
         trip_ids = svc.repo.trip_ids_for_feed(detail["feed_key"])
     elif kind == TRIP_CHECK_DUE:
-        now = parse_dt(detail["now"])
+        # EventBridge Scheduler sends no time: the check is for "now".
+        now = parse_dt(detail["now"]) if detail.get("now") else now_ist()
         trip_ids = [detail["trip_id"]]
     else:
         return {"evaluated": 0, "ignored": kind}

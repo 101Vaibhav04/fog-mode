@@ -5,7 +5,7 @@
 > What to submit: a **public repo**, a **YouTube demo under 3 minutes** (public or unlisted) that **shows AWS in use**, and a **short writeup** (problem, build, where AWS fits, AI tools used).
 > Judging: Idea & impact · Built on AWS · Design & usability · Execution ("one feature that runs beats five that almost do") · Demo video.
 
-**Progress (19 Dec):** Phases 0–5 and 7 are built and tested locally (60 tests). Phase 6 (AWS) is still to do; see README.md.
+**Progress (20 Dec):** All phases done. Phase 6: live on AWS in ap-south-1 (see README.md, "On AWS").
 
 **Strategy:** build and run the whole product **on the laptop first**, then move it onto AWS in Phase 6. The code is written "AWS-shaped" from day one, so that move is wiring, not a rewrite.
 **Hard rule:** AWS is mandatory to win, and the video must show it. **Phase 6 starts by 12:00 noon on 20 Dec at the latest**, whatever state Phase 5 is in.
