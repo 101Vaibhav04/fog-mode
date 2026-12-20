@@ -341,6 +341,7 @@ def made_it(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
         )
     trip.state = State.CONNECTED
     trip.pending_alert = None
+    _record_outcome(svc, trip, True, now)
     repo.save_trip_meta(trip)
     svc.scheduler.cancel_trip_checks(trip_id)
     if trip.mode == "demo":
@@ -349,6 +350,66 @@ def made_it(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
             sim["done"] = True
             repo.save_sim(trip_id, sim)
     return trip
+
+
+def report_outcome(svc: Services, trip_id: str, body: dict[str, Any]) -> Trip:
+    """The traveller's answer to "did you make your connection?"."""
+    made = body.get("made_it")
+    if not isinstance(made, bool):
+        raise ServiceError("made_it must be true or false")
+    if made:
+        return made_it(svc, trip_id, body)
+    trip = svc.repo.get_trip(trip_id)
+    if not trip:
+        raise ServiceError("Trip not found", 404)
+    trip.made_it = None
+    trip.state = State.MISSED
+    trip.pending_alert = None
+    _record_outcome(svc, trip, False, _trip_now(svc, trip))
+    svc.repo.save_trip_meta(trip)
+    svc.scheduler.cancel_trip_checks(trip_id)
+    return trip
+
+
+OUTCOME_HORIZON_MIN = 60  # score what Fog Mode said an hour before the connection, when it still mattered
+
+
+def _prediction_before(svc: Services, trip: Trip, minutes: float) -> float | None:
+    cutoff = trip.leg2.sched_dep - timedelta(minutes=minutes)
+    snaps = svc.repo.snapshots(trip.trip_id)
+    before = [s for s in snaps if parse_dt(s["at"]) <= cutoff]
+    pick = before[-1] if before else (snaps[0] if snaps else None)
+    return float(pick["p_miss"]) if pick else None
+
+
+def _record_outcome(svc: Services, trip: Trip, made: bool, now: datetime) -> None:
+    trip.outcome = {"made_it": made, "at": fmt_dt(now)}
+    svc.repo.put_outcome(trip.mode, trip.trip_id, {
+        "made_it": made, "at": fmt_dt(now), "station": trip.interchange, "source": trip.source,
+        "p_miss": _prediction_before(svc, trip, OUTCOME_HORIZON_MIN),
+    })
+
+
+def outcome_stats(svc: Services, scope: str = "live") -> dict[str, Any]:
+    """How the percentages did on real journeys, from travellers' answers. Honest about small numbers."""
+    rows = [r for r in svc.repo.outcomes(scope) if r.get("p_miss") is not None]
+    answers = svc.repo.outcomes(scope)
+    out: dict[str, Any] = {"scope": scope, "answers": len(answers),
+                           "missed": sum(1 for r in answers if not r["made_it"]), "scored": len(rows)}
+    if not rows:
+        return {**out, "brier": None, "bins": []}
+    ys = [0.0 if r["made_it"] else 1.0 for r in rows]
+    ps = [float(r["p_miss"]) for r in rows]
+    base = sum(ys) / len(ys)
+    bins = []
+    for lo, hi, label in ((0, 0.3, "under 30%"), (0.3, 0.7, "30–70%"), (0.7, 1.01, "over 70%")):
+        idx = [i for i, p in enumerate(ps) if lo <= p < hi]
+        if idx:
+            bins.append({"bin": label, "count": len(idx),
+                         "predicted_pct": round(100 * sum(ps[i] for i in idx) / len(idx), 1),
+                         "observed_pct": round(100 * sum(ys[i] for i in idx) / len(idx), 1)})
+    return {**out, "brier": round(sum((p - y) ** 2 for p, y in zip(ps, ys, strict=True)) / len(rows), 4),
+            "brier_baseline": round(sum((base - y) ** 2 for y in ys) / len(ys), 4), "bins": bins}
 
 
 def create_share(svc: Services, trip_id: str) -> str:

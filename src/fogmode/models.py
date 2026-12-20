@@ -154,6 +154,7 @@ class Trip:
     pending_alert: dict[str, Any] | None = None  # an alert held back by sleep mode
     told_risk: bool = False  # the traveller has actually been sent a risk alert (not taken back)
     made_it: dict[str, Any] | None = None  # the traveller said they caught the connection
+    outcome: dict[str, Any] | None = None  # the traveller's answer to "did you make it?" (yes or no)
     switches: list[dict[str, Any]] = field(default_factory=list)  # connections they moved away from
     share_token: str | None = None  # read-only link for family / whoever is picking them up
     lang: str = "en"  # language of the explanation and alerts: "en" or "hi"
@@ -188,6 +189,7 @@ class Trip:
             "pending_alert": self.pending_alert,
             "told_risk": self.told_risk,
             "made_it": self.made_it,
+            "outcome": self.outcome,
             "switches": list(self.switches),
             "share_token": self.share_token,
             "lang": self.lang,
@@ -218,6 +220,7 @@ class Trip:
             pending_alert=meta.get("pending_alert"),
             told_risk=bool(meta.get("told_risk")),
             made_it=meta.get("made_it"),
+            outcome=meta.get("outcome"),
             switches=list(meta.get("switches") or []),
             share_token=meta.get("share_token"),
             lang=meta.get("lang") or "en",

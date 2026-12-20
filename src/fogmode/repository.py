@@ -149,6 +149,15 @@ class Repository:
     def source_scores(self, scope: str) -> list[dict[str, Any]]:
         return [_strip(i) for i in self.table.query(f"SOURCES#{scope}", "SCORE#")]
 
+    # ---- outcomes: did the traveller make it? (checks how honest the percentages are) --------
+
+    def put_outcome(self, scope: str, trip_id: str, outcome: dict[str, Any]) -> None:
+        """One answer per journey; answering again replaces it."""
+        self.table.put({"pk": f"OUTCOMES#{scope}", "sk": trip_id, "type": "outcome", **outcome})
+
+    def outcomes(self, scope: str) -> list[dict[str, Any]]:
+        return [_strip(i) for i in self.table.query(f"OUTCOMES#{scope}", "")]
+
     # ---- risk snapshots -------------------------------------------------------------------
 
     def add_snapshot(self, trip_id: str, snapshot: dict[str, Any]) -> None:

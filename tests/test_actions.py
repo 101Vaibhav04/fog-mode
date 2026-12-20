@@ -121,3 +121,30 @@ def test_every_alert_has_a_plain_sms_under_160_chars(svc):
                 if m["kind"] != "SWITCHED":
                     assert m["sms"]
     assert seen > 10
+
+
+def test_outcome_answers_are_scored_against_the_forecast_an_hour_before(svc):
+    from fogmode.handlers import api
+
+    made = demo(svc, "creeping_delay")
+    service.sim_step(svc, made.trip_id, 8)
+    service.report_outcome(svc, made.trip_id, {"made_it": True})
+    missed = demo(svc, "creeping_delay")
+    service.sim_step(svc, missed.trip_id, 8)
+    trip = service.report_outcome(svc, missed.trip_id, {"made_it": False})
+    assert trip.state == "MISSED" and trip.outcome["made_it"] is False and trip.made_it is None
+
+    stats = service.outcome_stats(svc, "demo")
+    assert stats["answers"] == 2 and stats["missed"] == 1 and stats["scored"] == 2
+    assert stats["brier"] is not None and sum(b["count"] for b in stats["bins"]) == 2
+    assert service.outcome_stats(svc, "live")["answers"] == 0  # demo answers never count as real ones
+
+    # answering again replaces the earlier answer
+    service.report_outcome(svc, missed.trip_id, {"made_it": True})
+    assert service.outcome_stats(svc, "demo")["missed"] == 0
+
+    path = f"/api/trips/{made.trip_id}/outcome"
+    res = api.handler({"httpMethod": "POST", "path": path, "body": '{"made_it": "yes"}'})
+    assert res["statusCode"] == 400
+    res = api.handler({"httpMethod": "GET", "path": "/api/outcomes", "queryStringParameters": {"mode": "live"}})
+    assert res["statusCode"] == 200

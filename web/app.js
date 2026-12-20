@@ -74,6 +74,9 @@ const UI = {
     held_chip: "Alert on hold: patchy data", held_tip: "The risk is high but the data is too patchy to alert yet",
     low_conf: "Low confidence", alert_held: (t) => `Alert held until ${t}`, told_made_it: "You made it",
     change_took: (n) => `change took ${n} min`, made_it_btn: "I made my connection", change_ph: "Change took (min)",
+    ask_title: "Did you make your connection?", ask_sub: "Your answer checks how honest our percentages are.",
+    ask_yes: "Yes, I made it", ask_no: "No, I missed it", told_missed: "You told us you missed it",
+    t_outcome: "Thanks! Your answer is counted on Our accuracy.",
     backups_title: (c) => `Backup trains to ${c}`, backups_sub: "If you miss the connection", switch: "Switch",
     later: (n) => `${n} min later`, why_title: "Why we think so", as_of: (t) => `as of ${t}`, sim_time: "simulated time",
     access_title: (s) => `Help at ${s}`, details: "Details", tab_chart: "Risk over time", tab_decisions: "Decisions",
@@ -153,6 +156,9 @@ const UI = {
     held_chip: "अलर्ट रुका: डेटा अधूरा", held_tip: "जोखिम ज़्यादा है, पर डेटा अधूरा है, इसलिए अलर्ट रुका है",
     low_conf: "कम भरोसा", alert_held: (t) => `अलर्ट ${t} तक रुका`, told_made_it: "आपको ट्रेन मिल गई",
     change_took: (n) => `बदलने में ${n} मिनट`, made_it_btn: "मुझे ट्रेन मिल गई", change_ph: "बदलने में (मिनट)",
+    ask_title: "क्या आपको कनेक्शन मिला?", ask_sub: "आपका जवाब जाँचता है कि हमारे प्रतिशत कितने सही हैं।",
+    ask_yes: "हाँ, मिल गई", ask_no: "नहीं, छूट गई", told_missed: "आपने बताया कि ट्रेन छूट गई",
+    t_outcome: "धन्यवाद! आपका जवाब \"हमारी सटीकता\" में गिना गया।",
     backups_title: (c) => `${c} के लिए दूसरी ट्रेनें`, backups_sub: "अगर कनेक्शन छूट जाए", switch: "बदलें",
     later: (n) => `${n} मिनट बाद`, why_title: "हम ऐसा क्यों सोचते हैं", as_of: (t) => `${t} तक`, sim_time: "सिम्युलेटेड समय",
     access_title: (s) => `${s} पर सहायता`, details: "विवरण", tab_chart: "समय के साथ जोखिम", tab_decisions: "फ़ैसले",
@@ -795,6 +801,12 @@ function renderStatus(v) {
     </div>
     ${v.trip.made_it
       ? `<div class="status-actions"><span class="chip accent">${icon("check")}${esc(L("told_made_it"))}${v.trip.made_it.transfer_min ? ` · ${esc(L("change_took", v.trip.made_it.transfer_min))}` : ""}</span></div>`
+      : v.trip.outcome && !v.trip.outcome.made_it
+      ? `<div class="status-actions"><span class="chip">${icon("info")}${esc(L("told_missed"))}</span></div>`
+      : v.trip.mode === "live" && (terminal || new Date() >= new Date(l2.sched_dep))
+      ? `<div class="status-actions ask-outcome"><div><strong>${esc(L("ask_title"))}</strong><span class="muted small">${esc(L("ask_sub"))}</span></div>
+          <button type="button" class="btn btn-sm" data-action="outcome" data-value="yes">${icon("check")}${esc(L("ask_yes"))}</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-action="outcome" data-value="no">${esc(L("ask_no"))}</button></div>`
       : terminal ? "" : `<form class="status-actions made-it-form" data-form="made-it">
           <button type="submit" class="btn btn-sm">${icon("check")}${esc(L("made_it_btn"))}</button>
           <input class="input" type="number" min="1" max="120" name="minutes" placeholder="${esc(L("change_ph"))}" aria-label="${esc(L("change_ph"))}">
@@ -1086,6 +1098,7 @@ async function onClick(e) {
     case "wiz-scen": w.scenario = val; renderWizard(null); break;
     case "wiz-back": w.step -= 1; w.error = ""; renderWizard(null); break;
     case "tab": state.tab = val; renderDetails(state.view, true); break;
+    case "outcome": await tripAction("outcome", { made_it: val === "yes" }, L("t_outcome")); break;
     case "switch": { const [train_no, date] = val.split("|"); await tripAction("switch", { train_no, date }, L("t_switched")); break; }
     case "share-copy": {
       const url = $("share-url").value;

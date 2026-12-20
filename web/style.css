@@ -782,3 +782,6 @@ input[type=date].input { font-family: var(--mono); }
   .appbar-end { gap: 2px; }
   #help-menu summary .label, #new-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+
+/* "did you make your connection?" */
+.ask-outcome > div:first-child { display: flex; flex-direction: column; margin-right: auto; min-width: 200px; }

@@ -17,6 +17,8 @@ Routes (all JSON):
   POST   /api/trips/{id}/settings  {"sleep": true|false}
   POST   /api/trips/{id}/switch    {"train_no": "..", "date": "YYYY-MM-DD"}  move to a later connection
   POST   /api/trips/{id}/made-it   {"transfer_min": n}  the traveller caught the connection
+  POST   /api/trips/{id}/outcome   {"made_it": true|false}  answer to "did you make it?"
+  GET    /api/outcomes[?mode=live|demo]  how the percentages did on travellers' answers
   POST   /api/trips/{id}/share     create (or return) a read-only share link
   DELETE /api/trips/{id}/share     turn the share link off
   GET    /api/share/{token}        what the share link shows (no contact details)
@@ -120,6 +122,18 @@ def _made_it(svc, params, qs, body):
     return 200, service.trip_view(svc, params["trip_id"])
 
 
+def _outcome(svc, params, qs, body):
+    service.report_outcome(svc, params["trip_id"], body)
+    return 200, service.trip_view(svc, params["trip_id"])
+
+
+def _outcomes(svc, params, qs, body):
+    mode = qs.get("mode") or "live"
+    if mode not in ("live", "demo"):
+        raise service.ServiceError("mode must be live or demo")
+    return 200, service.outcome_stats(svc, mode)
+
+
 def _share(svc, params, qs, body):
     token = service.create_share(svc, params["trip_id"])
     return 200, {"token": token, "path": f"share.html#{token}", **service.trip_view(svc, params["trip_id"])}
@@ -174,6 +188,8 @@ ROUTES: list[Route] = [
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/settings$"), _settings),
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/switch$"), _switch),
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/made-it$"), _made_it),
+    ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/outcome$"), _outcome),
+    ("GET", re.compile(r"^/api/outcomes$"), _outcomes),
     ("POST", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/share$"), _share),
     ("DELETE", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)/share$"), _unshare),
     ("GET", re.compile(r"^/api/share/(?P<token>[A-Za-z0-9_-]{8,40})$"), _shared),

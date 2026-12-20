@@ -13,6 +13,7 @@ async function load() {
   renderTiles(sb.random, sb.definitions);
   renderCalibration(sb.calibration);
   renderForecast(sb.forecast_effect);
+  renderReal(await (await fetch(`${API}/outcomes?mode=live`)).json().catch(() => null));
   try {
     const cost = await fetch(`${API}/cost`);
     if (cost.ok) renderCost(await cost.json());
@@ -115,6 +116,23 @@ function renderCalibration(cal) {
     });
     c.addEventListener("mouseleave", () => { tip.hidden = true; });
   });
+}
+
+function renderReal(r) {
+  if (!r) { $("real-summary").textContent = "Not available right now."; return; }
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  $("real-summary").textContent = `${plural(r.answers, "answer")} so far · ${plural(r.missed, "missed connection")}`;
+  if (!r.scored) {
+    $("real-body").innerHTML = `<p class="notice">No real answers yet. The chart above is from simulated nights; this section fills in as travellers answer.</p>`;
+    return;
+  }
+  const few = r.scored < 30;
+  $("real-body").innerHTML = `
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>Fog Mode said, 1 h before</th><th>Journeys</th><th>Avg said</th><th>Really missed</th></tr></thead>
+      <tbody>${r.bins.map((b) => `<tr><td>${esc(b.bin)}</td><td>${b.count}</td><td>${fmt(b.predicted_pct, "%")}</td><td>${fmt(b.observed_pct, "%")}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="muted small">Brier score ${r.brier} vs ${r.brier_baseline} for always guessing the average (lower is better).${few ? ` Only ${r.scored} scored ${r.scored === 1 ? "journey" : "journeys"}: too few to judge yet.` : ""}</p>`;
 }
 
 function renderCost(c) {
