@@ -56,36 +56,35 @@
   --content: 1180px;
   font-family: var(--font);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #0e0e0c;
-    --surface-1: #161613;
-    --surface-2: #1f1e1a;
-    --surface-3: #2a2824;
-    --border: #2c2a25;
-    --border-strong: #423f37;
-    --text-primary: #eee7d6;
-    --text-secondary: #a59d8c;
-    --text-tertiary: #766f62;
-    --ink: #eee7d6;
-    --accent: #ffc83a;
-    --accent-text: #15140f;
-    --accent-soft: #2e2611;
-    --accent-ink: #ffc83a;
-    --board: #090908;
-    --board-2: #12110f;
-    --series-1: #ffc83a;
-    --grid: #24221e;
-    --good-ink: #5fd08a;
-    --warning-ink: #ffc83a;
-    --serious-ink: #ff9a5e;
-    --critical-ink: #ff7a6e;
-    --good-soft: #13261a;
-    --warning-soft: #2b2310;
-    --serious-soft: #2e1a10;
-    --critical-soft: #321412;
-  }
+/* Dark theme: theme.js sets data-theme from the saved choice, or from the device setting. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0e0c;
+  --surface-1: #161613;
+  --surface-2: #1f1e1a;
+  --surface-3: #2a2824;
+  --border: #2c2a25;
+  --border-strong: #423f37;
+  --text-primary: #eee7d6;
+  --text-secondary: #a59d8c;
+  --text-tertiary: #766f62;
+  --ink: #eee7d6;
+  --accent: #ffc83a;
+  --accent-text: #15140f;
+  --accent-soft: #2e2611;
+  --accent-ink: #ffc83a;
+  --board: #090908;
+  --board-2: #12110f;
+  --series-1: #ffc83a;
+  --grid: #24221e;
+  --good-ink: #5fd08a;
+  --warning-ink: #ffc83a;
+  --serious-ink: #ff9a5e;
+  --critical-ink: #ff7a6e;
+  --good-soft: #13261a;
+  --warning-soft: #2b2310;
+  --serious-soft: #2e1a10;
+  --critical-soft: #321412;
 }
 
 * { box-sizing: border-box; }
@@ -594,7 +593,7 @@ input[type=date].input { font-family: var(--mono); }
 
 /* ---- menu: profile button, footer links, phone tab bar --------------------------------------- */
 
-.appbar .profile-btn { padding: 8px; }
+.appbar .profile-btn, .appbar .theme-btn { padding: 8px; }
 .appbar .profile-btn.active { color: var(--board-ink); box-shadow: inset 0 -3px 0 var(--board-ink); }
 .footer-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .tabbar { display: none; }

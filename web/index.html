@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,6 +34,7 @@
             <a href="#/about"><svg class="icon" aria-hidden="true"><use href="icons.svg#info"/></svg><span><strong data-i18n="foot_about">About</strong><small data-i18n="about_sub">What Fog Mode does and how it works.</small></span></a>
           </div>
         </details>
+        <button type="button" class="btn btn-ghost btn-sm theme-btn" id="theme-toggle" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon" aria-hidden="true"><use href="icons.svg#moon"/></svg></button>
         <button type="button" class="btn btn-ghost btn-sm" id="lang-toggle" lang="hi"><svg class="icon" aria-hidden="true"><use href="icons.svg#globe"/></svg><span>हिन्दी</span></button>
         <a class="btn btn-ghost btn-sm profile-btn" href="#/profile" data-nav="profile" id="profile-btn" aria-label="Your profile"><svg class="icon" aria-hidden="true"><use href="icons.svg#user"/></svg></a>
         <a class="btn btn-primary btn-sm" href="#/new" id="new-btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg><span data-i18n="new_journey">Track a journey</span></a>

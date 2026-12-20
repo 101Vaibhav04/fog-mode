@@ -17,7 +17,7 @@ const state = {
 const UI = {
   en: {
     nav_journeys: "Journeys", nav_how: "How it works", nav_compare: "Proof", new_journey: "Track a journey",
-    sample_pill: "Sample data", lang_button: "हिन्दी",
+    sample_pill: "Sample data", lang_button: "हिन्दी", theme_to_dark: "Switch to dark theme", theme_to_light: "Switch to light theme",
     eyebrow: "For overnight trains in fog", hero_title: "Never miss your connection in the fog.",
     what_title: "What it does", ticket_kind: "two-train journey", board_head: "Lucknow Charbagh · arrivals & connections",
     board_aria: "Example arrivals board", board_caption: "Sample board · invented trains",
@@ -100,7 +100,7 @@ const UI = {
   },
   hi: {
     nav_journeys: "यात्राएँ", nav_how: "कैसे काम करता है", nav_compare: "प्रमाण", new_journey: "यात्रा जोड़ें",
-    sample_pill: "नमूना डेटा", lang_button: "English",
+    sample_pill: "नमूना डेटा", lang_button: "English", theme_to_dark: "डार्क थीम पर जाएँ", theme_to_light: "लाइट थीम पर जाएँ",
     eyebrow: "कोहरे में रात की ट्रेनों के लिए", hero_title: "कोहरे में अगली ट्रेन अब नहीं छूटेगी।",
     what_title: "यह क्या करता है", ticket_kind: "दो ट्रेनों की यात्रा", board_head: "लखनऊ चारबाग · आगमन और कनेक्शन",
     board_aria: "आगमन बोर्ड का उदाहरण", board_caption: "नमूना बोर्ड · काल्पनिक ट्रेनें",
@@ -294,6 +294,18 @@ function applyLang() {
   const btn = $("lang-toggle");
   btn.querySelector("span").textContent = L("lang_button");
   btn.lang = state.lang === "hi" ? "en" : "hi";
+  showTheme();
+}
+
+// The theme button shows where it goes: a moon in light mode, a sun in dark mode.
+function showTheme() {
+  const btn = $("theme-toggle");
+  if (!btn || !window.fogTheme) return;
+  const dark = window.fogTheme.current() === "dark";
+  const label = L(dark ? "theme_to_light" : "theme_to_dark");
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.querySelector("use").setAttribute("href", `icons.svg#${dark ? "sun" : "moon"}`);
 }
 
 async function toggleLang() {
@@ -344,6 +356,10 @@ async function init() {
   state.catalog = await api("/catalog");
   state.catalog.stations.forEach((s) => { state.stations[s.code] = s; });
   $("lang-toggle").addEventListener("click", toggleLang);
+  if (window.fogTheme) {
+    $("theme-toggle").addEventListener("click", () => window.fogTheme.toggle());
+    window.fogTheme.onChange(showTheme);
+  } else $("theme-toggle").hidden = true;
   // Help menu: close it when clicking elsewhere or pressing Escape.
   document.addEventListener("click", (e) => { const m = $("help-menu"); if (m.open && !m.contains(e.target)) m.open = false; });
   document.addEventListener("keydown", (e) => {
