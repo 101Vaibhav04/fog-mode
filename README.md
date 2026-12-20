@@ -1,5 +1,7 @@
 # ≋ Fog Mode
 
+[![tests](https://github.com/101Vaibhav04/fog-mode/actions/workflows/tests.yml/badge.svg)](https://github.com/101Vaibhav04/fog-mode/actions/workflows/tests.yml)
+
 **Two trains home, and the first one is running late in the fog. Will you make the connection?**
 
 Enter both legs of your journey. Fog Mode watches the first train's running status. It works out
@@ -170,6 +172,31 @@ Other optional settings: `FOGMODE_WEATHER=off` skips the Open-Meteo forecast (of
 
 Built "cloud-shaped" from the start. The business logic depends only on four small **ports**.
 Today each port has a local adapter. The cloud adapters slot in without touching the engine, the handlers or the UI.
+
+### On AWS (planned)
+
+Each box is one of the Lambda-shaped handlers in `src/fogmode/handlers/`, or the AWS service behind a port.
+
+```mermaid
+flowchart LR
+    user(["Traveller<br/>phone or laptop"]) --> site["Static web app<br/>S3 + CloudFront"]
+    site -->|"HTTPS /api"| apigw["API Gateway"]
+    apigw --> api["Lambda: api"]
+    api --> ddb[("DynamoDB<br/>single table")]
+    api -->|"TrainStatusUpdated"| bus{{"EventBridge bus"}}
+    sched["EventBridge Scheduler<br/>TripCheckDue, every minute"] --> risk
+    poller["Lambda: feed_poller<br/>every 15 min while a trip runs"] -->|"running status"| rr["RailRadar API<br/>unofficial"]
+    poller --> bus
+    bus --> risk["Lambda: risk_evaluator<br/>engine: P(miss), state machine"]
+    risk --> ddb
+    risk -.->|"fog forecast"| om["Open-Meteo"]
+    risk -->|"ConnectionRiskChanged<br/>transitions only"| bus
+    bus --> notify["Lambda: notifier"]
+    notify --> sns["SNS<br/>SMS / email"]
+    sns --> user
+```
+
+### Ports and local adapters
 
 ```
  web/ (static UI) ──HTTP──► handlers/api.py ──► service.py ──► Repository ──► Table port
