@@ -354,13 +354,6 @@ scripts/             deploy_aws.py, make_station_directory.py, make_sample_timet
 tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost, planner
 ```
 
-## Status
-
-- [x] Phases 0–5: skeleton, models and sample data, risk engine, local adapters, handlers, simulator, dev server, web UI
-- [x] Phase 7: edge cases (overnight rollover, overdue train, departed connection, impossible connection), README
-- [x] Features 1–14 above (RailRadar is built but off until a key is set)
-- [x] Phase 6: live on AWS (API Gateway, Lambda, DynamoDB, EventBridge, EventBridge Scheduler, SQS, SSM; CloudFront + S3 ready once the account is verified)
-
 ## AI tools used
 
 This project was built with help from **Claude Code** (Anthropic) for planning, code, tests and docs.
