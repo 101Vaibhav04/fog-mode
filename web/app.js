@@ -23,7 +23,7 @@ const UI = {
     board_aria: "Example arrivals board", board_caption: "Sample board · invented trains",
     board_ticker: "Your connection 93505 is at risk. Next option: 93507 Rapti Express at 09:15, platform 2.",
     hero_lead: "Two trains home and the first one is running late? Fog Mode watches its running status, works out the real chance you'll miss the change, and tells you early, with the next train you can take instead.",
-    cta_demo: "Try a foggy night", cta_live: "Track a real journey",
+    cta_demo: "Try a foggy night", cta_demo_note: "Runs on sample data", cta_live: "Track a real journey",
     f1_t: "Alerts worth waking up for", f1_d: "Patchy updates don't set off false alarms. You hear from us when the risk is real, early enough to act.",
     f2_t: "Knows how long the change takes", f2_d: "Platform changes, heavy bags and assisted travel all change the odds. Fog Mode allows for each, and learns from travellers.",
     f3_t: "Plan B, ready", f3_d: "Every alert lists the next trains to your destination. Switch to one with a single tap.",
@@ -106,7 +106,7 @@ const UI = {
     board_aria: "आगमन बोर्ड का उदाहरण", board_caption: "नमूना बोर्ड · काल्पनिक ट्रेनें",
     board_ticker: "आपकी अगली ट्रेन 93505 ख़तरे में है। अगला विकल्प: 93507 राप्ती एक्सप्रेस, 09:15, प्लेटफ़ॉर्म 2।",
     hero_lead: "घर के लिए दो ट्रेनें, और पहली देरी से चल रही है? Fog Mode उसकी रनिंग स्टेटस देखता है, ट्रेन बदलने से चूकने की असली संभावना निकालता है, और समय रहते बताता है, साथ में अगली ट्रेन भी।",
-    cta_demo: "कोहरे वाली रात आज़माएँ", cta_live: "असली यात्रा पर नज़र रखें",
+    cta_demo: "कोहरे वाली रात आज़माएँ", cta_demo_note: "नमूना डेटा पर चलता है", cta_live: "असली यात्रा पर नज़र रखें",
     f1_t: "सिर्फ़ ज़रूरी अलर्ट", f1_d: "अधूरे अपडेट पर झूठे अलर्ट नहीं। ख़तरा असली हो तभी, और समय रहते, हम बताते हैं।",
     f2_t: "ट्रेन बदलने का असली समय", f2_d: "प्लेटफ़ॉर्म बदलना, भारी सामान, सहायता की ज़रूरत: Fog Mode सबका हिसाब रखता है, और यात्रियों से सीखता है।",
     f3_t: "दूसरा विकल्प तैयार", f3_d: "हर अलर्ट में आपकी मंज़िल की अगली ट्रेनें होती हैं। एक टैप में बदलें।",
@@ -343,9 +343,6 @@ async function route() {
 async function init() {
   state.catalog = await api("/catalog");
   state.catalog.stations.forEach((s) => { state.stations[s.code] = s; });
-  const pill = $("sample-pill");
-  pill.hidden = false;
-  pill.title = state.catalog.data_note;
   $("lang-toggle").addEventListener("click", toggleLang);
   // Help menu: close it when clicking elsewhere or pressing Escape.
   document.addEventListener("click", (e) => { const m = $("help-menu"); if (m.open && !m.contains(e.target)) m.open = false; });
@@ -385,6 +382,11 @@ function boardHtml() {
     <div class="board-caption">${esc(L("board_caption"))}</div>`;
 }
 
+// "Try a foggy night", with a small second line saying it runs on sample data.
+function demoLabel() {
+  return `<span class="btn-text"><span>${esc(L("cta_demo"))}</span><small>${esc(L("cta_demo_note"))}</small></span>`;
+}
+
 function landingHtml(full) {
   return `
     <section class="hero">
@@ -393,7 +395,7 @@ function landingHtml(full) {
         <h1>${esc(L("hero_title"))}</h1>
         <p class="lead">${esc(L("hero_lead"))}</p>
         <div class="cta">
-          <a class="btn btn-primary btn-lg" href="#/new/demo">${esc(L("cta_demo"))}${icon("arrow-right")}</a>
+          <a class="btn btn-primary btn-lg btn-stack" href="#/new/demo" title="${esc(state.catalog?.data_note || "")}">${demoLabel()}${icon("arrow-right")}</a>
           <a class="btn btn-lg" href="#/new/live">${esc(L("cta_live"))}</a>
         </div>
       </div>
@@ -436,7 +438,7 @@ async function renderHome() {
     <div class="page-head">
       <div><h1>${esc(L("journeys_title"))}</h1><p>${esc(L("journeys_sub"))}</p></div>
       <div class="row">
-        <a class="btn" href="#/new/demo">${icon("sparkles")}${esc(L("cta_demo"))}</a>
+        <a class="btn btn-stack" href="#/new/demo" title="${esc(state.catalog?.data_note || "")}">${icon("sparkles")}${demoLabel()}</a>
       </div>
     </div>
     ${next ? nextTripHtml(next) : ""}

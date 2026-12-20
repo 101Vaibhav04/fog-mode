@@ -126,15 +126,12 @@ a:hover { text-decoration-thickness: 2px; }
 .appbar .btn-ghost:hover { background: #24231f; color: #fff; }
 .appbar .btn-primary { background: var(--board-ink); color: #15140f; border-color: var(--board-ink); }
 .appbar .btn-primary:hover { background: #ffd866; }
-.sample-pill { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: .7rem; font-weight: 500; color: #b9b19f;
-  border: 1px dashed #4a463d; padding: 3px 8px; cursor: help; white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; }
 .offline-banner { background: var(--board-ink); color: #15140f; font-size: .88rem; font-weight: 600; text-align: center; padding: 7px var(--s4); }
 .offline-banner .icon { margin-right: 6px; }
 .view { max-width: var(--content); margin: 0 auto; padding: var(--s6) var(--s5) var(--s8); }
 .footer { max-width: var(--content); margin: 0 auto; padding: var(--s5) var(--s5) var(--s7); color: var(--text-tertiary);
   font-size: .82rem; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); justify-content: space-between; border-top: 1px solid var(--border-strong); }
 .footer a { color: var(--text-secondary); }
-@media (max-width: 1040px) { .sample-pill .label { display: none; } }
 @media (max-width: 720px) {
   .appbar-inner { padding: 0 var(--s4); gap: var(--s3); }
   .nav { display: none; }
@@ -159,6 +156,10 @@ a:hover { text-decoration-thickness: 2px; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .btn-ghost:hover { background: var(--surface-2); color: var(--text-primary); border-color: transparent; }
 .btn-danger { color: var(--critical-ink); }
+.btn-stack .btn-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; text-align: left; }
+.btn-stack small { font-family: var(--mono); font-size: .66rem; font-weight: 500; letter-spacing: .04em;
+  text-transform: uppercase; opacity: .72; margin-top: 4px; }
+html[lang="hi"] .btn-stack small { font-family: inherit; font-size: .74rem; letter-spacing: 0; }
 .btn-sm { padding: 7px 11px; font-size: .94rem; }
 .btn-lg { padding: 15px 22px; font-size: 1.15rem; }
 .btn-block { width: 100%; }
