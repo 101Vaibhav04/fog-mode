@@ -205,16 +205,18 @@ class RailRadarTimetable(Timetable):
         for s in stops:
             if s["code"]:
                 self._remember(directory.station(s["code"], DEFAULT_TRANSFER, s["name"], s["lat"], s["lng"]))
-        a = next((s for s in stops if s["code"] == from_code.upper()), None)
-        b = next((s for s in stops if s["code"] == to_code.upper()), None)
+        a = next((s for s in stops if s["code"] == from_code.upper() and s["halt"]), None)
+        b = next((s for s in stops if s["code"] == to_code.upper() and s["halt"]), None)
         if not a or not b or stops.index(a) >= stops.index(b) or not a["dep"] or not b["arr"]:
-            raise TimetableError(f"Train {train_no} does not run {from_code} → {to_code}")
+            raise TimetableError(f"Train {train_no} does not stop at {from_code} and then {to_code}")
+        train = sched.get("train") if isinstance(sched.get("train"), dict) else sched
+        number = _first(train, "number", "trainNumber") or train_no
         return TimetableEntry(
-            train_no=str(sched.get("trainNumber") or sched.get("number") or train_no),
-            name=str(sched.get("trainName") or sched.get("name") or f"Train {train_no}"),
+            train_no=str(number),
+            name=str(_first(train, "name", "trainName") or f"Train {number}"),
             from_code=a["code"], to_code=b["code"], dep=a["dep"], arr=b["arr"],
-            arr_day_offset=b["day"] - a["day"], dep_platform=a["platform"], arr_platform=b["platform"],
-            origin_day_offset=a["day"] - 1,
+            arr_day_offset=b["arr_day"] - a["dep_day"], dep_platform=a["platform"], arr_platform=b["platform"],
+            origin_day_offset=a["dep_day"] - 1,
         )
 
     def make_leg(self, entry: TimetableEntry, day: str, index: int) -> Leg:
@@ -276,6 +278,9 @@ def _stop(s: dict[str, Any]) -> dict[str, Any]:
         "arr": _hhmm(_first(s, "arrival", "scheduledArrival", "arrivalTime")),
         "dep": _hhmm(_first(s, "departure", "scheduledDeparture", "departureTime")),
         "day": int(_first(s, "day", "arrivalDay", "departureDay", "dayCount") or 1),
+        "arr_day": int(_first(s, "arrivalDay", "day", "departureDay", "dayCount") or 1),
+        "dep_day": int(_first(s, "departureDay", "day", "arrivalDay", "dayCount") or 1),
+        "halt": s.get("isHalt") is not False,  # trains pass some stations without stopping
         "platform": (str(_first(s, "platform", "platformNumber")) if _first(s, "platform", "platformNumber")
                      else None),
     }
@@ -288,14 +293,24 @@ def _between_leg(row: dict[str, Any], from_code: str, to_code: str, day: date) -
     to = to if isinstance(to, dict) else {}
     dep = _hhmm(_first(frm, "departure", "departureTime") or _first(row, "departureTime", "departure"))
     arr = _hhmm(_first(to, "arrival", "arrivalTime") or _first(row, "arrivalTime", "arrival"))
-    number = _first(row, "trainNumber", "number")
+    train = row.get("train") if isinstance(row.get("train"), dict) else {}
+    number = _first(train, "number", "trainNumber") or _first(row, "trainNumber", "number")
     if not (dep and arr and number):
         return None
+    run_days = train.get("runDays")
+    from_day = int(_first(frm, "day", "departureDay") or 1)
+    if run_days:  # run days count from the train's origin, which may be a day or two before this station
+        origin = day - timedelta(days=from_day - 1)
+        if origin.strftime("%a").lower() not in [str(x).lower()[:3] for x in run_days]:
+            return None
     offset = _first(row, "arrivalDayOffset", "daysToArrive")
+    if offset is None and _first(to, "day", "arrivalDay") is not None:
+        offset = int(_first(to, "day", "arrivalDay")) - from_day
     offset = int(offset) if offset is not None else (1 if arr < dep else 0)
     d = day.isoformat()
+    name = _first(train, "name", "trainName") or _first(row, "trainName", "name")
     return Leg(
-        index=2, train_no=str(number), train_name=str(_first(row, "trainName", "name") or f"Train {number}"),
+        index=2, train_no=str(number), train_name=str(name or f"Train {number}"),
         from_code=from_code, to_code=to_code, date=d, sched_dep=combine(d, dep), sched_arr=combine(d, arr, offset),
         dep_platform=_first(frm, "platform"), arr_platform=_first(to, "platform"), feed_key=f"{number}#{d}",
     )

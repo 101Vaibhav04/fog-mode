@@ -168,3 +168,47 @@ def test_parse_live_marks_arrival():
 def test_repr_hides_the_key(rr):
     svc, _ = rr
     assert "test-key" not in repr(svc.railradar)
+
+
+# The shapes RailRadar's API actually returns (checked against the live API, Dec 2026). TEST DATA:
+# invented train numbers, not real schedules.
+DAILY = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+REAL_SHAPE_BETWEEN = {"success": True, "data": {"trains": [
+    {"train": {"number": "99011", "name": "Test Daily Mail", "runDays": DAILY},
+     "from": {"code": "NDLS", "departure": "22:00", "day": 1}, "to": {"code": "LKO", "arrival": "06:40", "day": 2}},
+    {"train": {"number": "99013", "name": "Test Weekend Express", "runDays": ["sat", "sun"]},
+     "from": {"code": "NDLS", "departure": "11:25", "day": 1}, "to": {"code": "LKO", "arrival": "18:40", "day": 1}},
+]}}
+REAL_SHAPE_SCHEDULE = {"success": True, "data": {"train": {"number": "99011", "name": "Test Daily Mail"}, "route": [
+    {"station": {"code": "NDLS", "name": "New Delhi"}, "isHalt": True, "platform": "12", "departure": "22:00",
+     "departureDay": 1},
+    {"station": {"code": "CSB", "name": "Shivaji Bridge"}, "isHalt": False, "arrival": "22:02", "arrivalDay": 1,
+     "departure": "22:02", "departureDay": 1},
+    {"station": {"code": "LKO", "name": "Lucknow Charbagh"}, "isHalt": True, "platform": "1", "arrival": "06:40",
+     "arrivalDay": 2},
+]}}
+
+
+def test_real_response_shapes():
+    from datetime import date
+
+    from fogmode.railradar import RailRadarTimetable, _between_leg
+
+    rows = REAL_SHAPE_BETWEEN["data"]["trains"]
+    monday = date(2026, 12, 21)
+    daily = _between_leg(rows[0], "NDLS", "LKO", monday)
+    assert daily.train_no == "99011" and daily.train_name == "Test Daily Mail"
+    assert daily.sched_arr == combine("2026-12-22", "06:40")  # next morning
+    assert _between_leg(rows[1], "NDLS", "LKO", monday) is None  # does not run on Mondays
+
+    class Client:
+        table = type("T", (), {"put": lambda self, item: None, "get": lambda self, pk, sk: None})()
+
+        def schedule(self, no):
+            return REAL_SHAPE_SCHEDULE["data"]
+
+    tt = RailRadarTimetable(Client())
+    e = tt.entry("99011", "NDLS", "LKO")
+    assert (e.name, e.dep_platform, e.arr_platform, e.arr_day_offset) == ("Test Daily Mail", "12", "1", 1)
+    with pytest.raises(Exception, match="does not stop"):
+        tt.entry("99011", "CSB", "LKO")  # passes Shivaji Bridge without stopping
