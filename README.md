@@ -40,7 +40,7 @@ sudden stops, blackouts, wrong crowd reports), not observed journeys.
 |---|---|---|
 | 1 | **Alert scoreboard** | Fog Mode vs a naive alerter on the demo scenarios and 400 random nights |
 | 2 | **Calibration** | Checks the percentages are honest: predicted vs observed, Brier score |
-| 3 | **Fog forecast** | Reads visibility near the change station from Open-Meteo (free, no key). Dense fog means delays tend to keep growing |
+| 3 | **Fog forecast** | Real journeys: live hourly visibility near the change station from Open-Meteo (free, no key), for the hour the first train is due there (demo nights use scripted fog). Dense fog means delays tend to keep growing |
 | 4 | **Sleep mode** | No messages before 90 min ahead of the connection unless it's urgent; one wake-up summary |
 | 5 | **Actionable alerts** | Each alert lists the next trains; one tap switches to the backup connection |
 | 6 | **Real trains (optional)** | Schedules and running status from RailRadar, off until you add a key |
@@ -52,6 +52,15 @@ sudden stops, blackouts, wrong crowd reports), not observed journeys.
 | 12 | **Hindi** | Whole app, alerts and SMS in Hindi or English |
 | 13 | **Assisted travel** | Earlier alerts, more change time, and station access notes (lifts, ramps, Rail Madad 139) |
 | 14 | **Cost per journey** | Counts every AWS operation one journey needs, priced from list prices: an estimate |
+
+### Sample demo or real journey: where the data comes from
+
+| | Sample demo ("Try a foggy night") | Real journey |
+|---|---|---|
+| Trains and timetable | Invented, labelled sample data | RailRadar (crowdsourced, unofficial) |
+| Running status | Scripted by the story you pick | RailRadar running status, plus reports from the trip page |
+| Fog | Scripted: "Tonight's fog" picks the story and its visibility, so the night plays out the same way every time | **Live hourly visibility from Open-Meteo** at the change station, for the hour the first train is due there |
+| Check a connection | n/a | Odds from 4,000 simulated winter nights, not tonight's forecast (the page says so) |
 
 ### Before you travel
 
