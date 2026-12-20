@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import engine
+from . import directory, engine
 from .config import Services
 from .events import CONNECTION_RISK_CHANGED, TRAIN_STATUS_UPDATED, TRIP_CHECK_DUE
 from .i18n import LANGS, SMS_LIMIT, lang_or_default, station_name, t
@@ -111,7 +111,12 @@ def station_view(svc: Services, code: str) -> dict[str, Any]:
     try:
         st = tt.station(code.upper())
     except TimetableError as e:
-        raise ServiceError(str(e), 404) from None
+        found = directory.lookup(code)
+        if not found:
+            raise ServiceError(str(e), 404) from None
+        # A real station outside the sample corridors: names, location and platforms only.
+        return {"station": found, "in_sample": False, "departures": [], "arrivals": [], "learned": None,
+                "data_note": directory.SOURCES}
     deps = sorted((e for e in tt.entries() if e.from_code == st.code), key=lambda e: e.dep)
     arrs = sorted((e for e in tt.entries() if e.to_code == st.code), key=lambda e: e.arr)
     learned = learned_transfer(svc, st.code, "live")
@@ -125,7 +130,15 @@ def station_view(svc: Services, code: str) -> dict[str, Any]:
         "arrivals": [row(e, e.from_code, e.arr, e.arr_platform) for e in arrs],
         "learned": {"reports": learned[0], "mean_min": round(learned[1], 1)} if learned else None,
         "data_note": tt.note,
+        "in_sample": True,
+        "sources": directory.SOURCES,
     }
+
+
+def station_search(query: str) -> dict[str, Any]:
+    if len(query.strip()) > 40:
+        raise ServiceError("search text is too long")
+    return {"stations": directory.search(query), "sources": directory.SOURCES}
 
 
 def _check_day(day: str) -> None:

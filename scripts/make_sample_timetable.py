@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "fogmode" / "data" / "timetable.json"
+# Real platform counts with their source, from the station directory (scripts/make_station_directory.py).
+DIRECTORY = json.loads((OUT.parent / "stations.json").read_text(encoding="utf-8"))["stations"]
 
 NAMES_HI = {'NDLS': 'नई दिल्ली', 'LKO': 'लखनऊ चारबाग', 'GKP': 'गोरखपुर जं.', 'CNB': 'कानपुर सेंट्रल', 'PRYJ': 'प्रयागराज जं.'}
 # Station help for travellers who need assistance. SAMPLE text for the demo, not official station facts
@@ -61,13 +63,13 @@ def facilities(waiting: int, food: int, cloak: int) -> dict:
 
 
 STATIONS = [
-    # code, name, transfer min / typical / max (minutes to change platforms), platforms, approx. lat / lng
-    # (the station names and coordinates are real, for the fog forecast; trains and timings are invented)
-    ("NDLS", "New Delhi", 8, 15, 30, 16, 28.643, 77.219),
-    ("LKO", "Lucknow Charbagh", 8, 15, 25, 9, 26.832, 80.92),
-    ("GKP", "Gorakhpur Jn", 6, 12, 20, 10, 26.759, 83.383),
-    ("CNB", "Kanpur Central", 6, 12, 22, 10, 26.454, 80.351),
-    ("PRYJ", "Prayagraj Jn", 6, 12, 20, 10, 25.444, 81.825),
+    # code, name, transfer min / typical / max (minutes to change platforms), approx. lat / lng
+    # (the station names, coordinates and platform counts are real; trains and timings are invented)
+    ("NDLS", "New Delhi", 8, 15, 30, 28.643, 77.219),
+    ("LKO", "Lucknow Charbagh", 8, 15, 25, 26.832, 80.92),
+    ("GKP", "Gorakhpur Jn", 6, 12, 20, 26.759, 83.383),
+    ("CNB", "Kanpur Central", 6, 12, 22, 26.454, 80.351),
+    ("PRYJ", "Prayagraj Jn", 6, 12, 20, 25.444, 81.825),
 ]
 
 # (train_no, name, dep HH:MM, duration minutes, platform at the relevant interchange or None)
@@ -152,14 +154,15 @@ def build() -> dict:
                 "transfer_min": a,
                 "transfer_typical": b,
                 "transfer_max": x,
-                "platforms": p,
+                "platforms": DIRECTORY[c][6] or 0,
+                "platforms_source": DIRECTORY[c][7],
                 "lat": lat,
                 "lng": lng,
                 "name_hi": NAMES_HI[c],
                 "access": access(LIFTS[c]),
                 "facilities": facilities(*FACILITIES[c]),
             }
-            for c, n, a, b, x, p, lat, lng in STATIONS
+            for c, n, a, b, x, lat, lng in STATIONS
         ],
         "trains": trains,
     }

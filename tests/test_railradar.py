@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from fogmode import service
+from fogmode import engine, service
 from fogmode.config import build_local, set_services
 from fogmode.railradar import QUOTA_LIMIT, QuotaExceeded, RailRadar, load_key, parse_live, status
 from fogmode.timeutil import IST, combine
@@ -102,7 +102,13 @@ def test_real_trip_from_schedules(rr):
     assert l1.sched_arr == combine("2026-12-21", "06:20") and l1.arr_platform == "1"
     assert l2.train_no == "99003" and l2.dep_platform == "6" and l2.origin_date == "2026-12-21"
     st = svc.railradar.timetable.station("LKO")
-    assert st.name == "Lucknow Charbagh" and st.lat == 26.83
+    assert st.name == "Lucknow Charbagh" and abs(st.lat - 26.83) < 0.01
+    # names, Hindi names and platform counts come from the station directory, not the provider
+    gkp = svc.railradar.timetable.station("GKP")
+    assert gkp.name == "Gorakhpur Junction" and gkp.name_hi and gkp.platforms_source in ("Wikidata", "Wikipedia")
+    # the change time uses this train pair's own platforms (1 -> 6), not a guess
+    tr = engine.estimate_transfer(st, l1.arr_platform, l2.dep_platform)
+    assert tr.platform_known and not tr.same_platform
     view = service.trip_view(svc, trip.trip_id)
     assert view["latest"] is not None  # evaluated straight away
     assert "RAILRADAR_API_KEY" not in json.dumps(view) and "test-key" not in json.dumps(view)

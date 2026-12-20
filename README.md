@@ -55,7 +55,7 @@ sudden stops, blackouts, wrong crowd reports), not observed journeys.
 |---|---|
 | **Check a connection** | Before you book: how often each second train is missed on a foggy night (and a clear one), the minimum safe gap at the change station, and the safest pick. Estimated from 4,000 simulated winter nights, and labelled as such |
 | **Fog tonight** | Real Open-Meteo visibility forecast, 18:00 to 10:00, at every station Fog Mode covers, thickest fog first; stations on your journeys are marked |
-| **Stations** | Change times (light bag, heavy luggage, assistance), help for assisted travel, where to wait, and the trains through each station (sample info) |
+| **Stations** | Find any of India's ~9,800 stations by name or code (English or Hindi). Platform counts where a public source has one, with the source shown ("About 18 platforms · source: Wikidata"); nothing is guessed. The demo junctions also show change times (light bag, heavy luggage, assistance), help for assisted travel, where to wait, and their trains (sample info) |
 | **If you miss a train** | Step-by-step help, your backup trains, and links to IRCTC, Rail Madad (139) and NTES. General guidance, not railway rules |
 | **Profile** | Language, alert contact, luggage or assistance, and sleep mode, saved on the device and used for every new journey |
 
@@ -230,7 +230,8 @@ Demo trips use a private feed key (`…#SIM#<trip id>`), so simulated reports ne
 | GET | `/api/cost` | estimated AWS cost of one journey |
 | GET | `/api/check?from=&via=&to=&date=&leg1_train=&mobility=` | how often each connection is missed in fog, safe gap, safest pick |
 | GET | `/api/fog` | tonight's visibility forecast at every station |
-| GET | `/api/stations/{code}` | station guide: change times, help, facilities, trains |
+| GET | `/api/stations?q=` | find any Indian station by code or name (English or Hindi) |
+| GET | `/api/stations/{code}` | station guide: change times, help, facilities, trains; for stations off the demo routes, names, location and platforms |
 | GET | `/api/railradar` | real trains on or off, requests left this month |
 
 `/api/trains` and `/api/connections` take `&source=railradar` for real trains.
@@ -250,13 +251,14 @@ src/fogmode/
   railradar.py       optional real trains (RailRadar client, cache, request budget)
   weather.py         Open-Meteo visibility forecast
   planner.py         before you travel: connection check, fog tonight
+  directory.py       all-India station directory (names en/hi, location, sourced platform counts)
   i18n.py            English and Hindi messages, SMS length limits
   evaluation.py      scoreboard and calibration:  python -m fogmode.evaluation
   cost.py            AWS cost estimate:           python -m fogmode.cost
   devserver.py       local FastAPI server (dev only)
   replay.py          CLI: python -m fogmode.replay <scenario>
 web/                 app, compare and share pages, service worker (no framework, no build step)
-scripts/             make_sample_timetable.py, make_icons.py
+scripts/             make_station_directory.py, make_sample_timetable.py, make_icons.py
 tests/               engine, scenarios, contracts, API, learning, weather, i18n, RailRadar, cost, planner
 ```
 
@@ -273,6 +275,12 @@ This project was built with help from **Claude Code** (Anthropic) for planning, 
 
 Free data services used at run time: Open-Meteo (visibility forecast) and, optionally, RailRadar
 (crowdsourced train status, unofficial).
+
+Bundled station directory (`src/fogmode/data/stations.json`, rebuilt with
+`python scripts/make_station_directory.py`): station list from
+[datameet/railways](https://github.com/datameet/railways) (CC0) and [Wikidata](https://www.wikidata.org) (CC0);
+platform counts from Wikidata or, for a few big stations, Wikipedia (CC BY-SA). The real-train
+risk estimate uses each train's own platform from RailRadar when it is known.
 
 ## License
 

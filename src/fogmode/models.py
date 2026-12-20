@@ -43,12 +43,13 @@ class Station:
     transfer_min: float
     transfer_typical: float
     transfer_max: float
-    platforms: int = 0
+    platforms: int = 0  # 0 = no public source has a count
     lat: float | None = None
     lng: float | None = None
     name_hi: str | None = None
     access: dict[str, Any] | None = None  # help for travellers who need assistance (sample text)
     facilities: dict[str, Any] | None = None  # waiting rooms, food, cloak room (sample text)
+    platforms_source: str | None = None  # where the platform count comes from, e.g. "Wikidata"
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)

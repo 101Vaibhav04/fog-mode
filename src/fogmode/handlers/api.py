@@ -7,6 +7,7 @@ Routes (all JSON):
   GET    /api/connections?from=&via=&to=&date=&leg1_train= leg 2 options
   GET    /api/check?from=&via=&to=&date=&leg1_train=&mobility=  how often each connection fails in fog
   GET    /api/fog                  tonight's fog forecast at every station
+  GET    /api/stations?q=          find any Indian station by code or name (en/hi)
   GET    /api/stations/{code}      station guide: help, change times, trains
   GET    /api/trips[?mode=demo|live]
   POST   /api/trips
@@ -71,6 +72,10 @@ def _check(svc, params, qs, body):
 
 def _fog(svc, params, qs, body):
     return 200, service.fog_tonight(svc)
+
+
+def _station_search(svc, params, qs, body):
+    return 200, service.station_search(qs.get("q") or "")
 
 
 def _station(svc, params, qs, body):
@@ -159,7 +164,8 @@ ROUTES: list[Route] = [
     ("GET", re.compile(r"^/api/connections$"), _connections),
     ("GET", re.compile(r"^/api/check$"), _check),
     ("GET", re.compile(r"^/api/fog$"), _fog),
-    ("GET", re.compile(r"^/api/stations/(?P<code>[A-Za-z]{2,6})$"), _station),
+    ("GET", re.compile(r"^/api/stations$"), _station_search),
+    ("GET", re.compile(r"^/api/stations/(?P<code>[A-Za-z]{1,6})$"), _station),
     ("GET", re.compile(r"^/api/trips$"), _list_trips),
     ("POST", re.compile(r"^/api/trips$"), _create_trip),
     ("GET", re.compile(r"^/api/trips/(?P<trip_id>[A-Za-z0-9]+)$"), _get_trip),

@@ -209,6 +209,13 @@ const stationName = (code) => {
   if (!s) return code;
   return state.lang === "hi" && s.name_hi ? s.name_hi : s.name;
 };
+// Real-train journeys can use any of India's stations: fetch their names (en/hi) from the directory once.
+async function ensureStations(codes) {
+  const missing = [...new Set(codes.filter((c) => c && !state.stations[c]))];
+  await Promise.all(missing.map((c) => api(`/stations/${encodeURIComponent(c)}`)
+    .then((v) => { state.stations[c] = v.station; }).catch(() => undefined)));
+}
+const platformsText = (s) => (s && s.platforms ? L("st_platforms", s.platforms, s.platforms_source) : "");
 const niceDate = (iso) => {
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(+d) ? iso : d.toLocaleDateString(state.lang === "hi" ? "hi-IN" : "en-IN", { weekday: "short", day: "numeric", month: "short" });
@@ -532,9 +539,9 @@ function wizStep1(w) {
       ${w.real ? `
         <div>
           <div class="grid-3">
-            <label class="field"><span>${esc(L("from_code"))}</span><input class="input code" data-wiz="from" value="${esc(w.from)}" placeholder="NDLS" maxlength="6"></label>
-            <label class="field"><span>${esc(L("via_code"))}</span><input class="input code" data-wiz="via" value="${esc(w.via)}" placeholder="LKO" maxlength="6"></label>
-            <label class="field"><span>${esc(L("to_code"))}</span><input class="input code" data-wiz="to" value="${esc(w.to)}" placeholder="GKP" maxlength="6"></label>
+            <label class="field"><span>${esc(L("from_code"))}</span><input class="input code" data-wiz="from" value="${esc(w.from)}" placeholder="NDLS" maxlength="6"><span class="hint" id="wn-from">${esc(codeName(w.from))}</span></label>
+            <label class="field"><span>${esc(L("via_code"))}</span><input class="input code" data-wiz="via" value="${esc(w.via)}" placeholder="LKO" maxlength="6"><span class="hint" id="wn-via">${esc(codeName(w.via))}</span></label>
+            <label class="field"><span>${esc(L("to_code"))}</span><input class="input code" data-wiz="to" value="${esc(w.to)}" placeholder="GKP" maxlength="6"><span class="hint" id="wn-to">${esc(codeName(w.to))}</span></label>
           </div>
           <p class="hint" style="margin-top:6px">${esc(L("codes_hint"))}</p>
         </div>` : `
@@ -687,6 +694,7 @@ async function showTripPage(id) {
   } else {
     state.view = await api(`/trips/${id}`);
   }
+  await ensureStations(state.view.trip.legs.flatMap((l) => [l.from_code, l.to_code]));
   renderTrip(state.view, true);
   clearInterval(state.liveTimer);
   if (state.view.trip.mode === "live") {
@@ -1120,6 +1128,26 @@ async function onChange(e) {
 function onInput(e) {
   const k = e.target.dataset.wiz;
   if (k && state.wiz && k !== "date") state.wiz[k] = e.target.value;
+  if (["from", "via", "to"].includes(k) && $(`wn-${k}`)) showCodeName(k, e.target.value);
+}
+
+// Under each station-code box of the real-train form: the station's name, from the directory.
+const codeName = (code) => {
+  const c = (code || "").trim().toUpperCase();
+  const s = state.stations[c];
+  return s ? (state.lang === "hi" && s.name_hi ? s.name_hi : s.name) : "";
+};
+const codeTimers = {};
+function showCodeName(k, value) {
+  clearTimeout(codeTimers[k]);
+  const c = value.trim().toUpperCase();
+  $(`wn-${k}`).textContent = codeName(c);
+  if (!/^[A-Z]{1,6}$/.test(c) || state.stations[c]) return;
+  codeTimers[k] = setTimeout(async () => {
+    await ensureStations([c]);
+    const el = $(`wn-${k}`);
+    if (el && (state.wiz?.[k] || "").trim().toUpperCase() === c) el.textContent = codeName(c) || L("st_none");
+  }, 250);
 }
 
 async function onSubmit(e) {
@@ -1243,13 +1271,18 @@ Object.assign(UI.en, {
   fog_legend: "Each block is one hour, 18:00 to 10:00.", fog_note: "A weather forecast, not a promise. Fog can form or lift quickly.",
   vis: (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`),
   // stations
-  st_title: "Stations", st_sub: "Change times, help and facilities at the junctions Fog Mode covers.",
-  st_platforms: (n) => `${n} platforms`, st_change: (a, b) => `Change in ${a}–${b} min`,
+  st_title: "Stations", st_sub: "Look up any station in India, or see change times, help and facilities at the demo junctions.",
+  st_platforms: (n, src) => `About ${n} platforms${src ? ` · source: ${src}` : ""}`, st_change: (a, b) => `Change in ${a}–${b} min`,
   st_changing: "Changing trains here", st_usual: (n) => `Usually ${n} min`, st_range: (a, b) => `Between ${a} and ${b} min with a light bag, depending on the platforms`,
   st_luggage: (n) => `About ${n} min with heavy luggage`, st_assisted: (n) => `About ${n} min if you need assistance`,
   st_learned: (n, m) => `${n} travellers told us their change took ${m} min on average.`,
   st_help: "Help for assisted travel", st_facilities: "While you wait", st_departures: "Departures", st_arrivals: "Arrivals",
   st_to: "To", st_from: "From", st_time: "Time", st_pf: "Pf", st_fog: "See tonight's fog", st_sample: "Sample info for the demo. Check with station staff.",
+  st_find: "Find any station in India", st_find_ph: "Name or code, e.g. Varanasi or BSB", st_none: "No station matches that.",
+  st_corridor: "Demo junctions", st_more: "Showing the closest matches. Type more to narrow it down.",
+  st_real_t: "Not on the demo routes", st_real_d: "Fog Mode's sample trains don't stop here, so there are no change times or trains to show. With real trains turned on (RailRadar), you can plan a journey through this station.",
+  st_sources: "Station list from datameet and Wikidata (both CC0). Platform counts from Wikidata or Wikipedia, only where they have one.",
+  st_state: (st, z) => [st, z ? `${z} zone` : ""].filter(Boolean).join(" · "),
   // missed
   m_title: "If you miss a train", m_sub: "It happens a lot on foggy nights. Here's what to do, in order.",
   m_yours: "Your journey", m_yours_d: "Your backup trains are on the journey page. Switch with one tap.",
@@ -1288,13 +1321,18 @@ Object.assign(UI.hi, {
   fog_yours: "आपकी यात्रा में", fog_unavailable: "अभी पूर्वानुमान उपलब्ध नहीं। नेटवर्क जाँचें और फिर कोशिश करें।",
   fog_legend: "हर खाना एक घंटा है, 18:00 से 10:00 तक।", fog_note: "यह मौसम का पूर्वानुमान है, वादा नहीं। कोहरा जल्दी बन या छँट सकता है।",
   vis: (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} किमी` : `${m} मीटर`),
-  st_title: "स्टेशन", st_sub: "Fog Mode वाले जंक्शनों पर ट्रेन बदलने का समय, सहायता और सुविधाएँ।",
-  st_platforms: (n) => `${n} प्लेटफ़ॉर्म`, st_change: (a, b) => `बदलने में ${a}–${b} मिनट`,
+  st_title: "स्टेशन", st_sub: "भारत का कोई भी स्टेशन देखें, या डेमो जंक्शनों पर ट्रेन बदलने का समय, सहायता और सुविधाएँ।",
+  st_platforms: (n, src) => `लगभग ${n} प्लेटफ़ॉर्म${src ? ` · स्रोत: ${src}` : ""}`, st_change: (a, b) => `बदलने में ${a}–${b} मिनट`,
   st_changing: "यहाँ ट्रेन बदलना", st_usual: (n) => `आमतौर पर ${n} मिनट`, st_range: (a, b) => `हल्के सामान के साथ, प्लेटफ़ॉर्म के हिसाब से ${a} से ${b} मिनट`,
   st_luggage: (n) => `भारी सामान के साथ लगभग ${n} मिनट`, st_assisted: (n) => `सहायता की ज़रूरत हो तो लगभग ${n} मिनट`,
   st_learned: (n, m) => `${n} यात्रियों ने बताया कि उन्हें औसतन ${m} मिनट लगे।`,
   st_help: "सहायता वाली यात्रा के लिए", st_facilities: "इंतज़ार के दौरान", st_departures: "प्रस्थान", st_arrivals: "आगमन",
   st_to: "कहाँ तक", st_from: "कहाँ से", st_time: "समय", st_pf: "प्लेटफ़ॉर्म", st_fog: "आज रात का कोहरा देखें", st_sample: "डेमो के लिए नमूना जानकारी। स्टेशन स्टाफ़ से पुष्टि करें।",
+  st_find: "भारत का कोई भी स्टेशन खोजें", st_find_ph: "नाम या कोड, जैसे वाराणसी या BSB", st_none: "इससे मिलता कोई स्टेशन नहीं।",
+  st_corridor: "डेमो जंक्शन", st_more: "सबसे क़रीबी नतीजे। और लिखकर खोज छोटी करें।",
+  st_real_t: "डेमो रूट पर नहीं", st_real_d: "Fog Mode की नमूना ट्रेनें यहाँ नहीं रुकतीं, इसलिए ट्रेन बदलने का समय या ट्रेनें नहीं दिखेंगी। असली ट्रेनें (RailRadar) चालू हों तो आप इस स्टेशन से होकर यात्रा प्लान कर सकते हैं।",
+  st_sources: "स्टेशन सूची datameet और Wikidata से (दोनों CC0)। प्लेटफ़ॉर्म की संख्या Wikidata या Wikipedia से, सिर्फ़ जहाँ उपलब्ध हो।",
+  st_state: (st, z) => [st, z ? `${z} ज़ोन` : ""].filter(Boolean).join(" · "),
   m_title: "ट्रेन छूट जाए तो", m_sub: "कोहरे वाली रातों में ऐसा अक्सर होता है। क्रम से ये करें।",
   m_yours: "आपकी यात्रा", m_yours_d: "दूसरी ट्रेनें यात्रा वाले पेज पर हैं। एक टैप में बदलें।",
   m_steps: [
@@ -1462,20 +1500,48 @@ function renderStations() {
   const list = state.catalog.stations;
   $("view").innerHTML = `
     ${pageHead(L("st_title"), L("st_sub"))}
+    <section class="card card-pad station-find">
+      <label class="field"><span>${esc(L("st_find"))}</span>
+        <span class="search-box">${icon("search")}<input class="input" type="search" id="station-q" placeholder="${esc(L("st_find_ph"))}" autocomplete="off" maxlength="40" aria-controls="station-results"></span></label>
+      <div id="station-results" class="link-list" aria-live="polite"></div>
+    </section>
+    <div class="section-title sm"><h2>${esc(L("st_corridor"))}</h2></div>
     <div class="station-grid">${list.map((s) => `
       <a class="station-card" href="#/station/${esc(s.code)}">
         <span class="sc-code">${esc(s.code)}</span>
         <span class="sc-name">${esc(stationName(s.code))}</span>
-        <span class="sc-meta">${esc(L("st_platforms", s.platforms))} · ${esc(L("st_change", s.transfer_min, s.transfer_max))}</span>
+        <span class="sc-meta">${esc(L("st_change", s.transfer_min, s.transfer_max))}</span>
+        ${s.platforms ? `<span class="sc-meta small">${esc(platformsText(s))}</span>` : ""}
         ${icon("chevron-right")}
       </a>`).join("")}</div>
-    <p class="muted small">${esc(L("st_sample"))}</p>`;
+    <p class="muted small">${esc(L("st_sample"))} ${esc(L("st_sources"))}</p>`;
+  let timer = 0;
+  let seq = 0;
+  $("station-q").addEventListener("input", (e) => {
+    clearTimeout(timer);
+    const q = e.target.value.trim();
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      const out = $("station-results");
+      if (!q) { out.innerHTML = ""; return; }
+      const r = await api(`/stations?q=${encodeURIComponent(q)}`).catch(() => ({ stations: [] }));
+      if (mine !== seq || !$("station-results")) return;
+      out.innerHTML = r.stations.length ? r.stations.map((s) => `
+        <a href="#/station/${esc(s.code)}"><span><span class="mono">${esc(s.code)}</span> ${esc(state.lang === "hi" && s.name_hi ? s.name_hi : s.name)}</span>
+          <span class="muted small">${esc([L("st_state", s.state, s.zone), platformsText(s)].filter(Boolean).join(" · "))}</span>${icon("chevron-right")}</a>`).join("")
+        + (r.stations.length >= 12 ? `<p class="muted small">${esc(L("st_more"))}</p>` : "")
+        : `<p class="muted small">${esc(L("st_none"))}</p>`;
+    }, 180);
+  });
 }
 
 async function renderStation(code) {
   $("view").innerHTML = `<div class="skeleton" style="height:360px"></div>`;
   const v = await api(`/stations/${code}`);
+  if (location.hash.toUpperCase() !== `#/STATION/${code.toUpperCase()}`) return undefined; // moved on meanwhile
   const s = v.station;
+  state.stations[s.code] = state.stations[s.code] || s;
+  if (!v.in_sample) return renderDirectoryStation(s);
   const list = (items) => `<ul class="why-list">${items.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
   const table = (rows, otherLabel) => `<div class="table-scroll"><table class="table"><thead><tr><th>${esc(L("st_time"))}</th><th>Train</th><th>${esc(otherLabel)}</th><th>${esc(L("st_pf"))}</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td class="mono">${esc(r.time)}</td><td><span class="mono">${esc(r.train_no)}</span> ${esc(r.name)}</td><td>${esc(stationName(r.station))}</td><td class="mono">${esc(r.platform || "–")}</td></tr>`).join("")}</tbody></table></div>`;
@@ -1484,7 +1550,7 @@ async function renderStation(code) {
       <div>
         <a class="back" href="#/stations">${icon("arrow-left")}${esc(L("st_title"))}</a>
         <h1>${esc(stationName(s.code))} <span class="code-tag">${esc(s.code)}</span></h1>
-        <div class="meta"><span>${esc(L("st_platforms", s.platforms))}</span><span>·</span><a href="#/fog">${icon("fog")} ${esc(L("st_fog"))}</a></div>
+        <div class="meta">${s.platforms ? `<span>${esc(platformsText(s))}</span><span>·</span>` : ""}<a href="#/fog">${icon("fog")} ${esc(L("st_fog"))}</a></div>
       </div>
     </div>
     <div class="station-layout">
@@ -1509,6 +1575,25 @@ async function renderStation(code) {
         ${v.departures.length ? `<section class="card"><div class="card-head"><h2>${icon("train")}${esc(L("st_departures"))}</h2><span class="muted small">${esc(L("sample_pill"))}</span></div>${table(v.departures, L("st_to"))}</section>` : ""}
         ${v.arrivals.length ? `<section class="card"><div class="card-head"><h2>${icon("train")}${esc(L("st_arrivals"))}</h2><span class="muted small">${esc(L("sample_pill"))}</span></div>${table(v.arrivals, L("st_from"))}</section>` : ""}
       </div>
+    </div>`;
+}
+
+function renderDirectoryStation(s) {
+  const name = state.lang === "hi" && s.name_hi ? s.name_hi : s.name;
+  const other = state.lang === "hi" ? s.name : s.name_hi;
+  const meta = [L("st_state", s.state, s.zone), platformsText(s)].filter(Boolean);
+  $("view").innerHTML = `
+    <div class="trip-head">
+      <div>
+        <a class="back" href="#/stations">${icon("arrow-left")}${esc(L("st_title"))}</a>
+        <h1>${esc(name)} <span class="code-tag">${esc(s.code)}</span></h1>
+        ${other && other !== name ? `<p class="muted">${esc(other)}</p>` : ""}
+        ${meta.length ? `<div class="meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("<span>·</span>")}</div>` : ""}
+      </div>
+    </div>
+    <div class="narrow">
+      <div class="notice">${icon("info")}<div><strong>${esc(L("st_real_t"))}</strong><p>${esc(L("st_real_d"))}</p></div></div>
+      <p class="muted small" style="margin-top:12px">${esc(L("st_sources"))}</p>
     </div>`;
 }
 

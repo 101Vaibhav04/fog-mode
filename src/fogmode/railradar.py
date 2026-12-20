@@ -32,6 +32,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import directory
 from .models import Leg, Observation, Station, TimetableEntry
 from .ports import Table
 from .timetable import Timetable, TimetableError
@@ -187,10 +188,11 @@ class RailRadarTimetable(Timetable):
         if code in self._stations:
             return self._stations[code]
         item = self.client.table.get("RAILRADAR#STATION", code)
-        if item:
+        if item and not directory.lookup(code):
             st = Station(**{k: item[k] for k in Station.__dataclass_fields__ if k in item})
-        else:
-            st = Station(code, code, *DEFAULT_TRANSFER)
+        else:  # the directory has better names than the provider, and Hindi names too
+            item = item or {}
+            st = directory.station(code, DEFAULT_TRANSFER, item.get("name"), item.get("lat"), item.get("lng"))
         self._stations[code] = st
         return st
 
@@ -202,8 +204,7 @@ class RailRadarTimetable(Timetable):
         stops = [_stop(s) for s in sched.get("route") or sched.get("stops") or []]
         for s in stops:
             if s["code"]:
-                self._remember(Station(s["code"], s["name"] or s["code"], *DEFAULT_TRANSFER, lat=s["lat"],
-                                       lng=s["lng"]))
+                self._remember(directory.station(s["code"], DEFAULT_TRANSFER, s["name"], s["lat"], s["lng"]))
         a = next((s for s in stops if s["code"] == from_code.upper()), None)
         b = next((s for s in stops if s["code"] == to_code.upper()), None)
         if not a or not b or stops.index(a) >= stops.index(b) or not a["dep"] or not b["arr"]:

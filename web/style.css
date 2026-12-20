@@ -762,3 +762,23 @@ input[type=date].input { font-family: var(--mono); }
 .menu-pop small { font-size: .84rem; color: var(--text-secondary); line-height: 1.35; }
 @media (max-width: 1100px) { .menu > summary .label { display: none; } .menu > summary { padding: 8px; } }
 @media (max-width: 720px) { .menu-pop { position: fixed; left: 12px; right: 12px; top: 64px; width: auto; } }
+
+/* station search */
+.station-find { margin-bottom: var(--s6); }
+.station-find .field { margin-bottom: 0; }
+.search-box { position: relative; display: block; }
+.search-box > .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-tertiary); pointer-events: none; }
+.search-box > .input { padding-left: 40px; width: 100%; }
+#station-results:not(:empty) { margin: var(--s3) calc(-1 * var(--s5)) calc(-1 * var(--s5)); border-top: 1px solid var(--border); }
+#station-results > p { padding: 12px var(--s5); margin: 0; }
+#station-results a .muted { font-family: inherit; font-size: .82rem; }
+.station-card .sc-meta.small { font-size: .78rem; margin-top: 0; color: var(--text-tertiary); }
+.notice p { margin: 4px 0 0; }
+
+/* between phone and wide desktop the header gets crowded: keep icons, hide the longer words */
+@media (min-width: 721px) and (max-width: 1060px) {
+  .appbar-inner { gap: var(--s3); }
+  .nav a { padding-inline: 6px; letter-spacing: .02em; font-size: .92rem; }
+  .appbar-end { gap: 2px; }
+  #help-menu summary .label, #new-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
