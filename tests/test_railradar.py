@@ -212,3 +212,14 @@ def test_real_response_shapes():
     assert (e.name, e.dep_platform, e.arr_platform, e.arr_day_offset) == ("Test Daily Mail", "12", "1", 1)
     with pytest.raises(Exception, match="does not stop"):
         tt.entry("99011", "CSB", "LKO")  # passes Shivaji Bridge without stopping
+
+
+def test_check_a_connection_on_real_trains(rr):
+    svc, fake = rr
+    r = service.check_connection(svc, "ndls", "lko", "gkp", "2026-12-20", "99001", "normal", "railradar")
+    assert r["leg1"]["train_no"] == "99001" and r["station"]["code"] == "LKO"
+    assert [o["train_no"] for o in r["options"]][:1] == ["99003"]
+    assert all(0 <= o["p_fog"] <= 1 and o["verdict"] in ("safe", "tight", "risky") for o in r["options"])
+    used = len(fake.calls)
+    service.check_connection(svc, "NDLS", "LKO", "GKP", "2026-12-20", "99001", "luggage", "railradar")
+    assert len(fake.calls) == used  # a second check (another luggage choice) comes from the cache

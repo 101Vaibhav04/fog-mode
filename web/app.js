@@ -1155,6 +1155,7 @@ async function onChange(e) {
 }
 
 function onInput(e) {
+  if (e.target.dataset.chk && state.chk) { chkStationInput(e.target.dataset.chk, e.target.value); return; }
   const k = e.target.dataset.wiz;
   if (k && state.wiz && k !== "date") state.wiz[k] = e.target.value;
   if (["from", "via", "to"].includes(k) && $(`wn-${k}`)) showCodeName(k, e.target.value);
@@ -1293,6 +1294,10 @@ Object.assign(UI.en, {
   v_safe: "Safe", v_tight: "Tight", v_risky: "Risky", chk_track: "Watch this", chk_best: "Best pick",
   chk_note: "Estimated from 4,000 simulated winter nights on sample trains, not from real train history.",
   chk_empty: "Pick your route and first train, then press Check.",
+  chk_note_real: "Real timetable from RailRadar (crowdsourced, unofficial). The fog percentages are estimates from 4,000 simulated winter nights on these trains, not real delay history.",
+  chk_find: "Find trains", chk_station_ph: "Name or code", chk_find_first: "Enter the three stations and press Find trains.",
+  chk_no_trains: (a, b) => `No direct trains from ${a} to ${b} on that day. Try another date or change station.`,
+  chk_unknown: (v) => `No station matches “${v}”.`,
   // fog tonight
   fog_title: "Fog tonight", fog_sub: (a, b) => `Forecast visibility near each station, ${a} to ${b}.`,
   fog_worst: (t) => `thickest around ${t}`, fog_lowest: (t) => `lowest around ${t}`, fog_window: (a, b) => `Fog from ${a} to ${b}`, fog_none: "No fog expected",
@@ -1345,6 +1350,10 @@ Object.assign(UI.hi, {
   v_safe: "सुरक्षित", v_tight: "कम समय", v_risky: "जोखिम", chk_track: "नज़र रखें", chk_best: "सबसे अच्छा",
   chk_note: "नमूना ट्रेनों पर सर्दियों की 4,000 सिम्युलेटेड रातों से अनुमान, असली ट्रेन इतिहास से नहीं।",
   chk_empty: "रूट और पहली ट्रेन चुनें, फिर जाँचें दबाएँ।",
+  chk_note_real: "RailRadar से असली समय-सारणी (यात्रियों से मिली, अनौपचारिक)। कोहरे के प्रतिशत इन्हीं ट्रेनों पर सर्दियों की 4,000 सिम्युलेटेड रातों से अनुमान हैं, असली देरी के इतिहास से नहीं।",
+  chk_find: "ट्रेनें खोजें", chk_station_ph: "नाम या कोड", chk_find_first: "तीनों स्टेशन लिखें और ट्रेनें खोजें दबाएँ।",
+  chk_no_trains: (a, b) => `उस दिन ${a} से ${b} की कोई सीधी ट्रेन नहीं। दूसरी तारीख़ या दूसरा स्टेशन आज़माएँ।`,
+  chk_unknown: (v) => `“${v}” से मिलता कोई स्टेशन नहीं।`,
   fog_title: "आज रात कोहरा", fog_sub: (a, b) => `हर स्टेशन के पास अनुमानित दृश्यता, ${a} से ${b} तक।`,
   fog_worst: (t) => `सबसे घना लगभग ${t} पर`, fog_lowest: (t) => `सबसे कम लगभग ${t} पर`, fog_window: (a, b) => `${a} से ${b} तक कोहरा`, fog_none: "कोहरे की उम्मीद नहीं",
   fog_yours: "आपकी यात्रा में", fog_unavailable: "अभी पूर्वानुमान उपलब्ध नहीं। नेटवर्क जाँचें और फिर कोशिश करें।",
@@ -1396,31 +1405,115 @@ const VERDICT_ST = { safe: "ON_TRACK", tight: "WATCH", risky: "LIKELY_MISSED" };
 function newCheck() {
   const lko = state.catalog.corridors.findIndex((c) => c.via === "LKO");
   return { corridor: lko >= 0 ? lko : 0, date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-    leg1: null, mobility: profile().mobility, trains: null, result: null, loading: false, error: "" };
+    leg1: null, mobility: profile().mobility, trains: null, result: null, loading: false, error: "",
+    real: false, from: "NDLS", via: "LKO", to: "GKP" };
 }
 
+// Sample routes, or (real trains) any three stations: From, Change at, To.
+function chkRoute(k) {
+  if (k.real) return { from: k.from, via: k.via, to: k.to, source: "railradar" };
+  return state.catalog.corridors[k.corridor];
+}
+const CHK_STOPS = ["from", "via", "to"];
+
 async function renderCheck() {
+  // The real-trains switch needs to know whether this server has RailRadar on.
+  if (!state.railradar) state.railradar = await api("/railradar").catch(() => ({ enabled: false }));
   if (!state.chk) { state.chk = newCheck(); await chkLoadTrains(false); }
   drawCheck();
+  if (state.chk.real) CHK_STOPS.forEach((key) => chkShowName(key));
 }
 
 async function chkLoadTrains(draw = true) {
-  const k = state.chk, c = state.catalog.corridors[k.corridor];
-  k.trains = null; k.result = null;
+  const k = state.chk, c = chkRoute(k);
+  k.trains = null; k.result = null; k.error = "";
   if (draw) drawCheck();
-  try { k.trains = await api(`/trains?from=${c.from}&via=${c.via}&date=${k.date}`); } catch (err) { k.trains = []; k.error = err.message; }
+  try { k.trains = await api(`/trains?from=${c.from}&via=${c.via}&date=${k.date}${srcParam(c)}`); } catch (err) { k.trains = []; k.error = err.message; }
   if (!k.trains.some((t) => t.train_no === k.leg1)) k.leg1 = (k.trains.find((t) => t.train_no === "92411") || k.trains.find((t) => t.sched_dep.slice(11, 13) >= "19") || k.trains[0] || {}).train_no || null;
+  if (k.real && !k.trains.length && !k.error) k.error = L("chk_no_trains", stationName(c.from), stationName(c.via));
+  if (k.real) chkRefreshBudget();
   if (draw) drawCheck();
 }
 
+// Real trains: turn whatever was typed (a code, or a name) into station codes, then load the first trains.
+async function chkFind() {
+  const k = state.chk;
+  k.error = "";
+  for (const key of CHK_STOPS) {
+    const typed = (k[key] || "").trim();
+    const code = await resolveStation(typed);
+    if (!code) { k.error = typed ? L("chk_unknown", typed) : L("codes_hint"); drawCheck(); return; }
+    k[key] = code;
+  }
+  await chkLoadTrains();
+}
+
+async function resolveStation(typed) {
+  if (!typed) return null;
+  const up = typed.toUpperCase();
+  if (/^[A-Z]{1,6}$/.test(up)) { await ensureStations([up]); if (state.stations[up]) return up; }
+  const r = await api(`/stations?q=${encodeURIComponent(typed)}`).catch(() => ({ stations: [] }));
+  const s = r.stations[0];
+  if (s) state.stations[s.code] = state.stations[s.code] || s;
+  return s ? s.code : null;
+}
+
+function chkRefreshBudget() {
+  api("/railradar").then((rr) => { state.railradar = rr; const el = $("chk-budget"); if (el) el.textContent = chkBudgetText(); }).catch(() => undefined);
+}
+const chkBudgetText = () => {
+  const rr = state.railradar || { enabled: false };
+  return rr.enabled ? `${L("real_d")} ${L("rr_budget", rr.remaining, rr.limit)}` : L("rr_off");
+};
+
+// Typing in a station box: show the station's name under it, suggest matches, and forget old trains.
+const chkTimers = {};
+function chkStationInput(key, value) {
+  const k = state.chk;
+  k[key] = value;
+  if (k.trains !== null || k.result) {
+    k.trains = null; k.result = null; k.leg1 = null;
+    const slot = $("chk-leg1-slot");
+    if (slot) slot.innerHTML = chkFindButton();
+    const res = $("chk-result");
+    if (res) res.innerHTML = `<div class="notice">${icon("info")}${esc(L("chk_find_first"))}</div>`;
+    const go = $("chk-go");
+    if (go) go.disabled = true;
+  }
+  chkShowName(key);
+  clearTimeout(chkTimers[key]);
+  const q = value.trim();
+  if (q.length < 2) return;
+  chkTimers[key] = setTimeout(async () => {
+    const r = await api(`/stations?q=${encodeURIComponent(q)}`).catch(() => ({ stations: [] }));
+    const list = $(`chk-list-${key}`);
+    if (!list || (state.chk[key] || "").trim() !== q) return;
+    r.stations.forEach((s) => { state.stations[s.code] = state.stations[s.code] || s; });
+    list.innerHTML = r.stations.map((s) => `<option value="${esc(s.code)}">${esc(stationName(s.code))}</option>`).join("");
+  }, 200);
+}
+
+async function chkShowName(key) {
+  const el = $(`chk-n-${key}`);
+  if (!el) return;
+  const c = (state.chk[key] || "").trim().toUpperCase();
+  el.textContent = codeName(c);
+  if (!/^[A-Z]{1,6}$/.test(c) || state.stations[c]) return;
+  await ensureStations([c]);
+  if ($(`chk-n-${key}`) && (state.chk[key] || "").trim().toUpperCase() === c) $(`chk-n-${key}`).textContent = codeName(c);
+}
+
+const chkFindButton = () => `<button type="button" class="btn" data-action="chk-find">${icon("search")}${esc(L("chk_find"))}</button>`;
+
 async function chkRun() {
-  const k = state.chk, c = state.catalog.corridors[k.corridor];
+  const k = state.chk, c = chkRoute(k);
   if (!k.leg1) return;
   k.loading = true; k.error = ""; drawCheck();
   try {
-    k.result = await api(`/check?from=${c.from}&via=${c.via}&to=${c.to}&date=${k.date}&leg1_train=${k.leg1}&mobility=${k.mobility}`);
+    k.result = await api(`/check?from=${c.from}&via=${c.via}&to=${c.to}&date=${k.date}&leg1_train=${k.leg1}&mobility=${k.mobility}${srcParam(c)}`);
   } catch (err) { k.error = err.message; }
   k.loading = false;
+  if (k.real) chkRefreshBudget();
   drawCheck();
   const r = $("chk-result");
   if (r && k.result) r.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1428,21 +1521,34 @@ async function chkRun() {
 
 function drawCheck() {
   const k = state.chk;
+  const rr = state.railradar || { enabled: false };
   const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
-  const trains = k.trains == null ? `<select class="input" disabled><option>…</option></select>`
+  const trains = k.trains == null ? (k.real && !k.loading ? chkFindButton() : `<select class="input" disabled><option>…</option></select>`)
     : `<select class="input" id="chk-leg1">${k.trains.map((t) => opt(t.train_no, `${t.train_no} ${t.train_name} · ${hhmm(t.sched_dep)} → ${hhmm(t.sched_arr)}`, t.train_no === k.leg1)).join("")}</select>`;
+  const stop = (key, label, ph) => `
+    <label class="field"><span>${esc(L(label))}</span>
+      <input class="input" id="chk-${key}" data-chk="${key}" value="${esc(k[key])}" placeholder="${esc(ph)}" list="chk-list-${key}"
+        autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+      <datalist id="chk-list-${key}"></datalist><span class="hint" id="chk-n-${key}"></span></label>`;
+  const route = k.real
+    ? `<div class="chk-stops grid-3">${stop("from", "from_code", "NDLS")}${stop("via", "via_code", "LKO")}${stop("to", "to_code", "GKP")}</div>`
+    : `<label class="field"><span>${esc(L("route"))}</span><select class="input" id="chk-corridor">${state.catalog.corridors.map((c, i) =>
+        opt(i, `${stationName(c.from)} → ${stationName(c.to)}`, i === k.corridor)).join("")}</select></label>`;
+  const empty = k.real && k.trains == null ? L("chk_find_first") : L("chk_empty");
   $("view").innerHTML = `
     ${pageHead(L("chk_title"), L("chk_sub"))}
-    <form class="card card-pad check-form" data-form="check">
-      <label class="field"><span>${esc(L("route"))}</span><select class="input" id="chk-corridor">${state.catalog.corridors.map((c, i) =>
-        opt(i, `${stationName(c.from)} → ${stationName(c.to)}`, i === k.corridor)).join("")}</select></label>
+    <form class="card card-pad check-form ${k.real ? "real" : ""}" data-form="check">
+      <label class="switch chk-real"><input type="checkbox" id="chk-real" ${k.real ? "checked" : ""} ${rr.enabled ? "" : "disabled"}>
+        <span class="switch-text"><strong>${esc(L("real_t"))}</strong><span id="chk-budget">${esc(chkBudgetText())}</span></span></label>
+      ${route}
       <label class="field"><span>${esc(L("date"))}</span><input type="date" class="input" id="chk-date" value="${esc(k.date)}"></label>
-      <label class="field wide"><span>${esc(L("chk_first"))}</span>${trains}</label>
+      <label class="field wide"><span>${esc(L("chk_first"))}</span><span id="chk-leg1-slot">${trains}</span></label>
       <label class="field"><span>${esc(L("travelling"))}</span><select class="input" id="chk-mob">${["normal", "luggage", "assisted"].map((m) => opt(m, mobLabel(m), m === k.mobility)).join("")}</select></label>
-      <button type="submit" class="btn btn-primary" ${k.loading || !k.leg1 ? "disabled" : ""}>${icon("shield")}${esc(L("chk_go"))}</button>
+      <button type="submit" class="btn btn-primary" id="chk-go" ${k.loading || !k.leg1 ? "disabled" : ""}>${icon("shield")}${esc(L("chk_go"))}</button>
     </form>
     <p class="form-error" role="alert">${esc(k.error)}</p>
-    <div id="chk-result">${k.result ? checkResultHtml(k.result) : k.loading ? `<div class="skeleton" style="height:260px"></div>` : `<div class="notice">${icon("info")}${esc(L("chk_empty"))}</div>`}</div>`;
+    <div id="chk-result">${k.result ? checkResultHtml(k.result) : k.loading ? `<div class="skeleton" style="height:260px"></div>` : `<div class="notice">${icon("info")}${esc(empty)}</div>`}</div>`;
+  if (k.real) CHK_STOPS.forEach((key) => { const el = $(`chk-n-${key}`); if (el) el.textContent = codeName(k[key]); });
 }
 
 function checkResultHtml(r) {
@@ -1476,7 +1582,7 @@ function checkResultHtml(r) {
         </div>`;
       }).join("")}</div>
     </section>
-    <p class="muted small">${esc(L("chk_note"))}</p>`;
+    <p class="muted small">${esc(L(state.chk && state.chk.real ? "chk_note_real" : "chk_note"))}</p>`;
 }
 
 function chkTrack(val) {
@@ -1484,6 +1590,7 @@ function chkTrack(val) {
   const k = state.chk, r = k.result;
   const w = newWizard("live");
   Object.assign(w, { corridor: k.corridor, date: k.date, trains: k.trains, conns: r.options, leg1: k.leg1, leg2: val, mobility: k.mobility, step: 3 });
+  if (k.real) Object.assign(w, { real: true, from: k.from, via: k.via, to: k.to });
   state.wiz = w;
   location.hash = "#/new";
 }
@@ -1688,6 +1795,7 @@ function renderProfile() {
 async function consumerClick(a, val) {
   switch (a) {
     case "chk-track": chkTrack(val); return true;
+    case "chk-find": chkFind(); return true;
     case "prof-mob":
       state.profileDraft.contact = $("prof-contact").value;
       state.profileDraft.mobility = val;
@@ -1705,8 +1813,18 @@ async function consumerClick(a, val) {
 
 async function consumerChange(t) {
   const k = state.chk;
+  if (t.id === "chk-real") {
+    k.real = t.checked; k.result = null; k.error = "";
+    if (k.real) { k.trains = null; k.leg1 = null; drawCheck(); CHK_STOPS.forEach((key) => chkShowName(key)); } else await chkLoadTrains();
+    return true;
+  }
   if (t.id === "chk-corridor") { k.corridor = Number(t.value); await chkLoadTrains(); return true; }
-  if (t.id === "chk-date") { k.date = t.value; await chkLoadTrains(); return true; }
+  if (t.dataset.chk) return true; // typing is handled on input
+  if (t.id === "chk-date") {
+    k.date = t.value;
+    if (k.real && k.trains == null) { k.result = null; drawCheck(); } else await chkLoadTrains();
+    return true;
+  }
   if (t.id === "chk-leg1") { k.leg1 = t.value; k.result = null; drawCheck(); return true; }
   if (t.id === "chk-mob") { k.mobility = t.value; if (k.result) await chkRun(); return true; }
   if (t.id === "prof-sleep") { state.profileDraft.sleep = t.checked; return true; }
@@ -1714,7 +1832,7 @@ async function consumerChange(t) {
 }
 
 function consumerSubmit(f) {
-  if (f.dataset.form === "check") { chkRun(); return true; }
+  if (f.dataset.form === "check") { if (state.chk.real && !state.chk.leg1) chkFind(); else chkRun(); return true; }
   if (f.dataset.form === "profile") {
     const p = { ...state.profileDraft, contact: $("prof-contact").value.trim() };
     localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
