@@ -30,7 +30,7 @@ reported delay eats the buffer. Run `python -m fogmode.evaluation`, or open **Ho
 | Messages per trip | 1.27 | **0.95** |
 | Alert flip-flops per trip | 0.46 | **0.08** |
 
-When Fog Mode says 30%, about 30% of those connections are missed: Brier score 0.092 over 10,820
+When Fog Mode says 30%, about 30% of those connections are missed typically: Brier score 0.092 over 10,820
 predictions, 60% better than always guessing the average. The nights are simulated (drifting fog delays,
 sudden stops, blackouts, wrong crowd reports), not observed journeys.
 
