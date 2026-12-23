@@ -11,7 +11,11 @@ import pytest
 from fogmode import engine, service
 from fogmode.config import build_local, set_services
 from fogmode.railradar import QUOTA_LIMIT, QuotaExceeded, RailRadar, load_key, parse_live, status
-from fogmode.timeutil import IST, combine
+from fogmode.timeutil import IST, combine, now_ist
+
+# A real trip is refused once its train has left, so the test trip always runs two days from today.
+D0 = (now_ist().date() + timedelta(days=2)).isoformat()  # the night train leaves
+D1 = (now_ist().date() + timedelta(days=3)).isoformat()  # it reaches Lucknow, the connection leaves
 
 SCHEDULES = {
     "99001": {"data": {"trainNumber": "99001", "trainName": "Test Night Express", "route": [
@@ -45,7 +49,7 @@ def live(delay, updated, arrived=False):
 class FakeRailRadar:
     def __init__(self):
         self.calls = []
-        self.live = live(10, "2026-12-21T00:30:00+05:30")
+        self.live = live(10, f"{D1}T00:30:00+05:30")
 
     def __call__(self, req, timeout):
         url = req.full_url
@@ -72,7 +76,7 @@ def rr(monkeypatch):
     set_services(None)
 
 
-REAL_TRIP = {"source": "railradar", "from": "ndls", "via": "lko", "to": "gkp", "date": "2026-12-20",
+REAL_TRIP = {"source": "railradar", "from": "ndls", "via": "lko", "to": "gkp", "date": D0,
              "leg1_train": "99001", "leg2_train": "99003"}
 
 
@@ -99,8 +103,8 @@ def test_real_trip_from_schedules(rr):
     l1, l2 = trip.legs
     assert trip.mode == "live" and trip.source == "railradar"
     assert (l1.train_no, l1.from_code, l1.to_code) == ("99001", "NDLS", "LKO")
-    assert l1.sched_arr == combine("2026-12-21", "06:20") and l1.arr_platform == "1"
-    assert l2.train_no == "99003" and l2.dep_platform == "6" and l2.origin_date == "2026-12-21"
+    assert l1.sched_arr == combine(D1, "06:20") and l1.arr_platform == "1"
+    assert l2.train_no == "99003" and l2.dep_platform == "6" and l2.origin_date == D1
     st = svc.railradar.timetable.station("LKO")
     assert st.name == "Lucknow Charbagh" and abs(st.lat - 26.83) < 0.01
     # names, Hindi names and platform counts come from the station directory, not the provider
@@ -117,7 +121,7 @@ def test_real_trip_from_schedules(rr):
 def test_poller_feeds_real_status_and_respects_the_cadence(rr, monkeypatch):
     svc, fake = rr
     trip = service.create_trip(svc, REAL_TRIP)
-    t0 = combine("2026-12-21", "00:40")
+    t0 = combine(D1, "00:40")
     out = service.poll_real_trains(svc, t0)
     assert out["polled"] == 1
     obs = svc.repo.observations(trip.leg1.feed_key)
@@ -129,10 +133,10 @@ def test_poller_feeds_real_status_and_respects_the_cadence(rr, monkeypatch):
     assert service.poll_real_trains(svc, t0 + timedelta(minutes=5))["polled"] == 0  # every 15 min only
     assert svc.railradar.used() == used
 
-    fake.live = live(55, "2026-12-21T05:50:00+05:30", arrived=False)
+    fake.live = live(55, f"{D1}T05:50:00+05:30", arrived=False)
     real_time = time.time
     monkeypatch.setattr("fogmode.railradar.time.time", lambda: real_time() + 3600)  # the 10-min cache expires
-    service.poll_real_trains(svc, combine("2026-12-21", "05:55"))
+    service.poll_real_trains(svc, combine(D1, "05:55"))
     assert svc.repo.observations(trip.leg1.feed_key)[-1].delay_min == 55
 
 
@@ -140,7 +144,7 @@ def test_poller_stays_quiet_outside_the_trip_window(rr):
     svc, fake = rr
     service.create_trip(svc, REAL_TRIP)
     before = len(fake.calls)
-    assert service.poll_real_trains(svc, combine("2026-12-20", "12:00"))["polled"] == 0
+    assert service.poll_real_trains(svc, combine(D0, "12:00"))["polled"] == 0
     assert len(fake.calls) == before
 
 
@@ -158,8 +162,8 @@ def test_cache_and_monthly_budget(rr):
 
 
 def test_parse_live_marks_arrival():
-    now = combine("2026-12-21", "07:00")
-    o = parse_live(live(38, "2026-12-21T06:58:00+05:30", arrived=True)["data"], "99001#2026-12-20", "LKO", now)
+    now = combine(D1, "07:00")
+    o = parse_live(live(38, f"{D1}T06:58:00+05:30", arrived=True)["data"], f"99001#{D0}", "LKO", now)
     assert o.arrived and o.delay_min == 38 and o.reported_at.tzinfo is not None
     assert o.reported_at.astimezone(IST).strftime("%H:%M") == "06:58"
     assert parse_live({"route": []}, "k", "LKO", now) is None
@@ -216,10 +220,10 @@ def test_real_response_shapes():
 
 def test_check_a_connection_on_real_trains(rr):
     svc, fake = rr
-    r = service.check_connection(svc, "ndls", "lko", "gkp", "2026-12-20", "99001", "normal", "railradar")
+    r = service.check_connection(svc, "ndls", "lko", "gkp", D0, "99001", "normal", "railradar")
     assert r["leg1"]["train_no"] == "99001" and r["station"]["code"] == "LKO"
     assert [o["train_no"] for o in r["options"]][:1] == ["99003"]
     assert all(0 <= o["p_fog"] <= 1 and o["verdict"] in ("safe", "tight", "risky") for o in r["options"])
     used = len(fake.calls)
-    service.check_connection(svc, "NDLS", "LKO", "GKP", "2026-12-20", "99001", "luggage", "railradar")
+    service.check_connection(svc, "NDLS", "LKO", "GKP", D0, "99001", "luggage", "railradar")
     assert len(fake.calls) == used  # a second check (another luggage choice) comes from the cache
